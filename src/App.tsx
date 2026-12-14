@@ -10,7 +10,6 @@ import { Heatmap } from './components/Heatmap';
 import { Chart } from './components/Chart';
 import { GoalsPanel, SubjectsPanel, WeekPanel } from './components/Panels';
 import { Layout } from './components/Layout';
-import { Back } from './components/Icons';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -127,15 +126,16 @@ export default function App() {
 
   return (
     <main className={page ? "analytics-workspace" : undefined} style={css}>
-      <header>
+      <header className="app-header">
         <div className="brand">
-          {page && <button className="icon" onClick={() => setPage(false)} aria-label="Back to dashboard" title="Back to dashboard"><Back /></button>}
           <strong>SICKTRACK</strong>
           <span className="tag">Make every minute count.</span>
         </div>
-        <nav className="top-nav"><button className={!page?"active":""} onClick={()=>{setPage(false);setFocusView(false)}}>Dashboard</button><button className={page?"active":""} onClick={()=>setPage(true)}>Analytics</button></nav>
+        <nav className="top-nav" aria-label="Main navigation"><button className={!page?"active":""} onClick={()=>{setPage(false);setFocusView(false)}}>Dashboard</button><button className={page?"active":""} onClick={()=>setPage(true)}>Analytics</button></nav>
+        <div className="header-actions">
         {!page&&<button className="focus-toggle" onClick={()=>setFocusView(v=>!v)}>{focusView?'Exit focus':'Focus mode'}</button>}
         <span className="date">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+        </div>
       </header>
 
       {timer.recovery && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true"><h2>Your timer is still running</h2><h1>{clock(timer.elapsed)}</h1><small>Did you forget to stop? Enter the actual minutes studied to correct it.</small><input type="number" min="0" step="0.01" placeholder="Actual minutes" value={recoveryMinutes} onChange={e=>setRecoveryMinutes(e.target.value)}/><button onClick={()=>timer.resolveRecovery("continue")}>Continue session</button><button onClick={()=>timer.resolveRecovery("save",recoveryMinutes===""?undefined:Number(recoveryMinutes)*60)}>Save session</button><button onClick={()=>timer.resolveRecovery("discard")}>Discard session</button></div></div>}

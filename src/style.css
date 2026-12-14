@@ -188,3 +188,14 @@ main.analytics-workspace{height:100dvh;min-height:0;overflow:hidden}
 .a-grid>.a-card:last-child:nth-child(odd){grid-column:1/-1}
 .a-nav{min-height:0}
 @media(max-width:550px){.analytics-workspace .a-layout{grid-template-rows:auto minmax(0,1fr)}}
+
+/* v0.5.2: stable shared header */
+.app-header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px}
+.app-header .brand{min-width:0;white-space:nowrap;overflow:hidden}
+.app-header .top-nav{grid-column:2;justify-self:center;white-space:nowrap}
+.app-header .top-nav button{width:88px;flex:none}
+.header-actions{grid-column:3;display:flex;align-items:center;justify-content:flex-end;gap:12px;min-width:0;white-space:nowrap}
+.header-actions .focus-toggle{position:static;transform:none;flex:none}
+.header-actions .date{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:850px){.header-actions .date{display:none}}
+@media(max-width:550px){.app-header{gap:3px}.app-header .brand strong{font-size:14px}.app-header .top-nav button{width:65px;padding:3px}.header-actions .focus-toggle{font-size:10px;padding:3px 4px}}
