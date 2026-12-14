@@ -199,3 +199,7 @@ main.analytics-workspace{height:100dvh;min-height:0;overflow:hidden}
 .header-actions .date{overflow:hidden;text-overflow:ellipsis}
 @media(max-width:850px){.header-actions .date{display:none}}
 @media(max-width:550px){.app-header{gap:3px}.app-header .brand strong{font-size:14px}.app-header .top-nav button{width:65px;padding:3px}.header-actions .focus-toggle{font-size:10px;padding:3px 4px}}
+
+/* v0.5.3: clickable branding without header movement */
+.app-header button.brand{justify-self:start;max-width:100%;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
+.app-header button.brand:hover strong{color:var(--accent)}

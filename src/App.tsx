@@ -127,10 +127,10 @@ export default function App() {
   return (
     <main className={page ? "analytics-workspace" : undefined} style={css}>
       <header className="app-header">
-        <div className="brand">
+        <button type="button" className="brand" aria-label="SICKTRACK — go to Dashboard" onClick={()=>{setPage(false);setFocusView(false)}}>
           <strong>SICKTRACK</strong>
           <span className="tag">Make every minute count.</span>
-        </div>
+        </button>
         <nav className="top-nav" aria-label="Main navigation"><button className={!page?"active":""} onClick={()=>{setPage(false);setFocusView(false)}}>Dashboard</button><button className={page?"active":""} onClick={()=>setPage(true)}>Analytics</button></nav>
         <div className="header-actions">
         {!page&&<button className="focus-toggle" onClick={()=>setFocusView(v=>!v)}>{focusView?'Exit focus':'Focus mode'}</button>}
