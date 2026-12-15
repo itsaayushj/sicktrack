@@ -1,3 +1,4 @@
+import {getStored,setStored} from './storage';
 import { useEffect, useState } from 'react';
 
 export type Session = { date: string; subject: string; seconds: number; id?: string; taskId?: string; completedPomo?: boolean; startedAt?: number; planned?: number };
@@ -21,13 +22,13 @@ export const subjectColors = ['#bb9af7', '#7aa2f7', '#9ece6a', '#e0af68', '#f776
 export function stored<T>(key: string, initial: T) {
   const [v, set] = useState<T>(() => {
     try {
-      return JSON.parse(localStorage.getItem(key) || 'null') ?? initial;
+      return JSON.parse(getStored(key) || 'null') ?? initial;
     } catch {
       return initial;
     }
   });
   useEffect(() => {
-    localStorage.setItem(key, JSON.stringify(v));
+    setStored(key, JSON.stringify(v));
   }, [key, v]);
   return [v, set] as const;
 }

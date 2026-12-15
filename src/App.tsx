@@ -1,3 +1,4 @@
+import {applyZoom} from './storage';
 import {Analytics, type BreakLog} from './components/Analytics';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { EChartsOption } from 'echarts';
@@ -14,6 +15,10 @@ import { Layout } from './components/Layout';
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export default function App() {
+  const [scale,setScale]=stored('interface-scale',100);
+  const [storageError,setStorageError]=useState('');
+  useEffect(()=>{applyZoom(scale)},[scale]);
+  useEffect(()=>{const error=(e:Event)=>setStorageError((e as CustomEvent).detail);const key=(e:KeyboardEvent)=>{if(!e.ctrlKey||!['=','+','-','0'].includes(e.key))return;e.preventDefault();setScale(n=>e.key==='0'?100:Math.max(70,Math.min(150,n+(e.key==='-'?-10:10))));};window.addEventListener('keydown',key);window.addEventListener('storage-error',error);return()=>{window.removeEventListener('keydown',key);window.removeEventListener('storage-error',error)}},[]);
   const [theme, setTheme] = stored('theme', 'AMOLED');
   const [subjects, setSubjects] = stored<string[]>('subjects', []);
   const [sessions, setSessions] = stored<Session[]>('sessions', []);
@@ -122,10 +127,11 @@ export default function App() {
   }), [sessions, subjects, days.join(), theme, colors]);
 
   const css = Object.fromEntries(['bg', 'panel', 'surface', 'fg', 'muted', 'accent', 'secondary', 'green'].map((k, i) => ['--' + k, palette[i]])) as React.CSSProperties;
+  useEffect(()=>{document.documentElement.style.backgroundColor=palette[0];document.body.style.backgroundColor=palette[0];},[palette[0]]);
   css.colorScheme = theme === 'Paper' ? 'light' : 'dark';
 
   return (
-    <main className={page ? "analytics-workspace" : undefined} style={css}>
+    <main className={page ? "analytics-workspace" : undefined} style={css}>{storageError&&<div role="alert" style={{padding:8,color:"#f7768e"}}>Storage error: {storageError}. Export your data before closing.</div>}
       <header className="app-header">
         <button type="button" className="brand" aria-label="SICKTRACK — go to Dashboard" onClick={()=>{setPage(false);setFocusView(false)}}>
           <strong>SICKTRACK</strong>
@@ -140,7 +146,7 @@ export default function App() {
 
       {timer.recovery && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true"><h2>Your timer is still running</h2><h1>{clock(timer.elapsed)}</h1><small>Did you forget to stop? Enter the actual minutes studied to correct it.</small><input type="number" min="0" step="0.01" placeholder="Actual minutes" value={recoveryMinutes} onChange={e=>setRecoveryMinutes(e.target.value)}/><button onClick={()=>timer.resolveRecovery("continue")}>Continue session</button><button onClick={()=>timer.resolveRecovery("save",recoveryMinutes===""?undefined:Number(recoveryMinutes)*60)}>Save session</button><button onClick={()=>timer.resolveRecovery("discard")}>Discard session</button></div></div>}
       {page ? (
-        <Analytics sessions={sessions} setSessions={setSessions} tasks={tasks} subjects={subjects} colors={colors} theme={theme} setTheme={setTheme} breaks={breaks} goals={goals} focus={focus} locked={timer.running||timer.elapsed>0} overtime={overtime} setOvertime={setOvertime} breakOvertime={breakOvertime} setBreakOvertime={setBreakOvertime} longGoals={longGoals} setLongGoals={setLongGoals}/>
+        <Analytics scale={scale} setScale={setScale} sessions={sessions} setSessions={setSessions} tasks={tasks} subjects={subjects} colors={colors} theme={theme} setTheme={setTheme} breaks={breaks} goals={goals} focus={focus} locked={timer.running||timer.elapsed>0} overtime={overtime} setOvertime={setOvertime} breakOvertime={breakOvertime} setBreakOvertime={setBreakOvertime} longGoals={longGoals} setLongGoals={setLongGoals}/>
       ) : focusView ? (
         <div className="focus-view"><div className="focus-total"><small>STUDIED TODAY</small><h1>{fmtDur(todayTotal)}</h1></div><Timer timer={timer} mode={mode} setMode={setMode} focus={focus} rest={rest} setFocus={setFocus} setRest={setRest} subject={selected} subjectColor={colors[selected] || subjectColors[Math.max(0,subjects.indexOf(selected))%subjectColors.length]} taskName={tasks.find(t=>t.id===activeTask)?.name}/></div>
       ) : (
