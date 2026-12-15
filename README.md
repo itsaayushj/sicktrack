@@ -1,5 +1,19 @@
 # SICKTRACK
+## Installation — Arch Linux
 
+Install SICKTRACK with a single command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/itsaayushj/sicktrack/desktop/install.sh | bash
+```
+
+Launch SICKTRACK from your application menu or run `sicktrack` in your terminal.
+
+Alternatively, download the AppImage from the [Releases page](https://github.com/itsaayushj/sicktrack/releases/latest).
+
+**Supported platform:** Arch Linux (x86_64).
+
+No account required. No subscriptions. Your data stays on your device.
 Frontend prototype (React + Vite + ECharts). Run `npm install` then `npm run dev`.
 
 - Data lives in browser localStorage. No backend or Tauri wrapper yet.
