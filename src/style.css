@@ -203,3 +203,53 @@ main.analytics-workspace{height:100dvh;min-height:0;overflow:hidden}
 /* v0.5.3: clickable branding without header movement */
 .app-header button.brand{justify-self:start;max-width:100%;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
 .app-header button.brand:hover strong{color:var(--accent)}
+
+/* Responsive desktop/web layout, including zoomed WebViews. */
+html,body,#root{width:100%;min-width:0;min-height:100%;background:#111}
+body,#root{background:transparent}
+main,main.analytics-workspace{height:100dvh;min-height:100%;width:100%;min-width:0;overflow:hidden}
+.dashboard,.middle,aside,.a-layout,.a-main,.a-content{min-width:0}
+.dashboard.resizable>.middle{overflow:auto}
+.dashboard.resizable .todo{min-height:180px}
+.dashboard.resizable .timer{min-height:230px}
+.dashboard.resizable>.side-shell>aside>section{flex-shrink:0}
+.compact-dashboard{display:flex;flex-direction:column;gap:8px;overflow-y:auto;overflow-x:hidden;flex:1;min-height:0}
+.compact-dashboard>*{flex:none;min-width:0}
+.compact-actions{display:flex;gap:8px;flex-wrap:wrap}
+.compact-actions button[aria-expanded=true]{border-color:var(--accent);color:var(--accent)}
+.compact-subjects .sublist{max-height:240px;min-height:60px}
+.compact-dashboard .middle{overflow:visible;flex:none}
+.compact-dashboard .timer{flex:none;height:clamp(280px,48dvh,430px)}
+.compact-dashboard .todo{flex:none;min-height:240px;overflow:visible}
+.compact-dashboard .tasklist{max-height:320px;min-height:70px}
+.compact-stats .week{flex:none;min-height:260px}
+.compact-stats .chart{min-height:180px}
+.modal-backdrop{padding:12px;overflow:auto}
+.modal{max-width:100%;max-height:calc(100dvh - 24px);overflow:auto}
+.a-card{max-width:100%;overflow-x:auto}
+.a-card .chart{min-width:0;max-width:100%}
+.a-card .heat{min-width:520px}
+.a-hourgrid{min-width:420px}
+.a-card table{min-width:440px}
+.a-toolbar,.a-filters,.a-card .row{flex-wrap:wrap}
+.a-card input,.a-card select{max-width:100%}
+.focus-view .timer{flex:1 0 260px;min-height:260px}
+@media(max-width:900px){.tag{display:none}.a-grid{grid-template-columns:minmax(0,1fr)}.a-grid>.a-card{grid-column:auto!important}}
+@media(max-width:550px){
+ main,main.analytics-workspace{padding:8px;gap:8px}
+ .app-header{height:auto;grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
+ .app-header .brand{grid-column:1;grid-row:1}.app-header .brand strong{font-size:18px}
+ .header-actions{grid-column:2;grid-row:1}.header-actions .focus-toggle{font-size:12px;padding:7px}
+ .app-header .top-nav{grid-column:1/-1;grid-row:2;width:100%}.app-header .top-nav button{flex:1;width:auto;min-height:36px}
+ .compact-actions button{flex:1;min-height:40px}.compact-dashboard .timer{height:300px}
+ .compact-dashboard .todo{padding:10px;min-height:260px}.strip button{flex-direction:column;min-height:36px}
+ .compact-dashboard .task{flex-wrap:wrap;min-height:36px}.task span{min-width:80px}
+ .compact-dashboard .todo form input,.compact-dashboard .todo form button{height:36px}.task-options{flex-wrap:wrap}
+ .compact-dashboard .task-options select{min-height:34px}.steppers{gap:8px;flex-wrap:wrap}
+ .analytics-workspace .a-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px}
+ .a-nav{overflow-x:auto;overflow-y:hidden;padding:5px}.a-nav button{flex:none;min-height:36px}
+ .a-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.a-card{padding:10px}.a-content{padding-right:0}
+ .a-timeline{flex-wrap:wrap;gap:6px}.a-card .themes{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .focus-view .ring{max-width:100%}.modal{padding:16px}
+}
+@media(max-height:560px){.dashboard.resizable .middle{overflow-y:auto}.focus-view .timer{min-height:260px}.dashboard.resizable .timer{min-height:230px}}
