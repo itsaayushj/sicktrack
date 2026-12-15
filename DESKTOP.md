@@ -1,4 +1,4 @@
-# SICKTRACK Desktop 0.7.0 (candidate)
+# SICKTRACK Desktop 0.8.0 (candidate)
 
 Arch: install existing Tauri dependencies plus `sudo pacman -S --needed libnotify libcanberra python` (notification daemon and a working sound theme/audio session required). Hyprland needs a StatusNotifier tray widget, e.g. Waybar tray. Close minimizes rather than quits; tray menu Show/Hide/Quit. Quit flushes queued storage writes. If no tray, restore from compositor task switching; use Ctrl+C in development. Alerts run once per Pomodoro phase, including overtime, while app runs. No alerts when fully exited. Appearance has toggles and a test button.
 

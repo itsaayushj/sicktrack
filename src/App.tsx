@@ -1,3 +1,4 @@
+import {useProgression, Progression, Companion} from './components/Progression';
 import {applyZoom} from './storage';
 import {Analytics, type BreakLog} from './components/Analytics';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -40,6 +41,7 @@ export default function App() {
   const [activeTask,setActiveTask]=stored<string>('active-task-v42','');
   const [focusView,setFocusView]=useState(false);
   const [page, setPage] = useState(false);
+  const [progression,setProgression]=useState(false);
   const [weeksBack, setWeeksBack] = useState(0);
   const [year, setYear] = useState(new Date().getFullYear());
 
@@ -126,29 +128,31 @@ export default function App() {
     })),
   }), [sessions, subjects, days.join(), theme, colors]);
 
+  const gameProps={sessions,tasks,subjects,goals,longGoals,running:timer.running,breaking:timer.running&&timer.phase!=='Focus'&&mode!=='Stopwatch'};
+  const game=useProgression(gameProps);
   const css = Object.fromEntries(['bg', 'panel', 'surface', 'fg', 'muted', 'accent', 'secondary', 'green'].map((k, i) => ['--' + k, palette[i]])) as React.CSSProperties;
   useEffect(()=>{document.documentElement.style.backgroundColor=palette[0];document.body.style.backgroundColor=palette[0];},[palette[0]]);
   css.colorScheme = theme === 'Paper' ? 'light' : 'dark';
 
   return (
-    <main className={page ? "analytics-workspace" : undefined} style={css}>{storageError&&<div role="alert" style={{padding:8,color:"#f7768e"}}>Storage error: {storageError}. Export your data before closing.</div>}
+    <main className={progression ? "game-workspace" : page ? "analytics-workspace" : undefined} style={css}>{storageError&&<div role="alert" style={{padding:8,color:"#f7768e"}}>Storage error: {storageError}. Export your data before closing.</div>}
       <header className="app-header">
-        <button type="button" className="brand" aria-label="SICKTRACK — go to Dashboard" onClick={()=>{setPage(false);setFocusView(false)}}>
+        <button type="button" className="brand" aria-label="SICKTRACK — go to Dashboard" onClick={()=>{setProgression(false);setPage(false);setFocusView(false)}}>
           <strong>SICKTRACK</strong>
-          <span className="tag">Make every minute count.</span>
+          <span className="tag">A really sick study tracking platform</span>
         </button>
-        <nav className="top-nav" aria-label="Main navigation"><button className={!page?"active":""} onClick={()=>{setPage(false);setFocusView(false)}}>Dashboard</button><button className={page?"active":""} onClick={()=>setPage(true)}>Analytics</button></nav>
+        <nav className="top-nav" aria-label="Main navigation"><button className={!page&&!progression?"active":""} onClick={()=>{setProgression(false);setPage(false);setFocusView(false)}}>Dashboard</button><button className={page&&!progression?"active":""} onClick={()=>{setProgression(false);setPage(true)}}>Analytics</button><button className={progression?"active":""} onClick={()=>{setProgression(true);setFocusView(false)}}>Progression</button></nav>
         <div className="header-actions">
-        {!page&&<button className="focus-toggle" onClick={()=>setFocusView(v=>!v)}>{focusView?'Exit focus':'Focus mode'}</button>}
+        {!page&&!progression&&<button className="focus-toggle" onClick={()=>setFocusView(v=>!v)}>{focusView?'Exit focus':'Focus mode'}</button>}
         <span className="date">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
         </div>
       </header>
 
       {timer.recovery && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true"><h2>Your timer is still running</h2><h1>{clock(timer.elapsed)}</h1><small>Did you forget to stop? Enter the actual minutes studied to correct it.</small><input type="number" min="0" step="0.01" placeholder="Actual minutes" value={recoveryMinutes} onChange={e=>setRecoveryMinutes(e.target.value)}/><button onClick={()=>timer.resolveRecovery("continue")}>Continue session</button><button onClick={()=>timer.resolveRecovery("save",recoveryMinutes===""?undefined:Number(recoveryMinutes)*60)}>Save session</button><button onClick={()=>timer.resolveRecovery("discard")}>Discard session</button></div></div>}
-      {page ? (
+      {progression ? <Progression game={game} props={gameProps}/> : page ? (
         <Analytics scale={scale} setScale={setScale} sessions={sessions} setSessions={setSessions} tasks={tasks} subjects={subjects} colors={colors} theme={theme} setTheme={setTheme} breaks={breaks} goals={goals} focus={focus} locked={timer.running||timer.elapsed>0} overtime={overtime} setOvertime={setOvertime} breakOvertime={breakOvertime} setBreakOvertime={setBreakOvertime} longGoals={longGoals} setLongGoals={setLongGoals}/>
       ) : focusView ? (
-        <div className="focus-view"><div className="focus-total"><small>STUDIED TODAY</small><h1>{fmtDur(todayTotal)}</h1></div><Timer timer={timer} mode={mode} setMode={setMode} focus={focus} rest={rest} setFocus={setFocus} setRest={setRest} subject={selected} subjectColor={colors[selected] || subjectColors[Math.max(0,subjects.indexOf(selected))%subjectColors.length]} taskName={tasks.find(t=>t.id===activeTask)?.name}/></div>
+        <div className="focus-view">{game.profile.enabled&&<Companion game={game} running={gameProps.running} breaking={gameProps.breaking}/>}<div className="focus-total"><small>STUDIED TODAY</small><h1>{fmtDur(todayTotal)}</h1></div><Timer timer={timer} mode={mode} setMode={setMode} focus={focus} rest={rest} setFocus={setFocus} setRest={setRest} subject={selected} subjectColor={colors[selected] || subjectColors[Math.max(0,subjects.indexOf(selected))%subjectColors.length]} taskName={tasks.find(t=>t.id===activeTask)?.name}/></div>
       ) : (
         <Layout analytics={()=>setPage(true)} left={<SubjectsPanel
             subjects={subjects.filter(s=>!archived.includes(s))}

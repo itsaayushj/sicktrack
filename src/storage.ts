@@ -1,5 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-const keys=['theme','subjects','sessions','break-history-v5','tasks','subject-custom-colors','archived-subjects','long-goals','goals','focus','rest','pomodoro-overtime','break-overtime','selected-subject','timer-mode','active-task-v42','layout-v1','timer-state-v4','interface-scale','desktop-alerts','desktop-sound'];
+const keys=['progression-v1','theme','subjects','sessions','break-history-v5','tasks','subject-custom-colors','archived-subjects','long-goals','goals','focus','rest','pomodoro-overtime','break-overtime','selected-subject','timer-mode','active-task-v42','layout-v1','timer-state-v4','interface-scale','desktop-alerts','desktop-sound'];
 type Data=Record<string,string>;
 let cache:Data={}; let queue=Promise.resolve(); let failure=''; let replacing=false;
 export const desktop=isTauri();
