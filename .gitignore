@@ -1,2 +1,44 @@
+# Dependencies
 node_modules/
+
+# Build output
 dist/
+dist-ssr/
+.vite/
+/src-tauri/target/
+/src-tauri/gen/
+
+# Release files
+/release/
+*.AppImage
+*.deb
+*.pkg.tar.zst
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Vercel
+.vercel/
