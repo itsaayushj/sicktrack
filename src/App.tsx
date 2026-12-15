@@ -20,7 +20,7 @@ export default function App() {
   const [storageError,setStorageError]=useState('');
   useEffect(()=>{applyZoom(scale)},[scale]);
   useEffect(()=>{const error=(e:Event)=>setStorageError((e as CustomEvent).detail);const key=(e:KeyboardEvent)=>{if(!e.ctrlKey||!['=','+','-','0'].includes(e.key))return;e.preventDefault();setScale(n=>e.key==='0'?100:Math.max(70,Math.min(150,n+(e.key==='-'?-10:10))));};window.addEventListener('keydown',key);window.addEventListener('storage-error',error);return()=>{window.removeEventListener('keydown',key);window.removeEventListener('storage-error',error)}},[]);
-  const [theme, setTheme] = stored('theme', 'AMOLED');
+  const [theme, setTheme] = stored('theme', 'Graphite');
   const [subjects, setSubjects] = stored<string[]>('subjects', []);
   const [sessions, setSessions] = stored<Session[]>('sessions', []);
   const [breaks,setBreaks]=stored<BreakLog[]>('break-history-v5',[]);
@@ -45,7 +45,7 @@ export default function App() {
   const [weeksBack, setWeeksBack] = useState(0);
   const [year, setYear] = useState(new Date().getFullYear());
 
-  const palette = themes[theme] || themes.AMOLED;
+  const palette = themes[theme] || themes.Graphite;
   const [bg, panel, surface, fg, muted] = palette;
   const today = dayKey();
 

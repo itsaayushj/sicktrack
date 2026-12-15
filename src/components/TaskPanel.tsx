@@ -16,6 +16,12 @@ export function TaskPanel({ tasks, setTasks, focus, rest, subjects, onStart, act
 }) {
   const today = dayKey();
   const [date, setDate] = useState(today);
+  const [direction, setDirection] = useState<'forward' | 'backward' | ''>('');
+  const chooseDate = (next: string) => {
+    if (next === date) return;
+    setDirection(next > date ? 'forward' : 'backward');
+    setDate(next);
+  };
   const [name, setName] = useState('');
   const [subject,setSubject]=useState('');const [repeat,setRepeat]=useState('none');
   useEffect(()=>{const next=tasks.map(t=>!t.done&&t.date<today&&(!t.repeat||t.repeat==='none')?{...t,date:today}:t);for(const t of tasks){if(t.repeat&&t.repeat!=='none'&&t.date<today){const series=t.series||t.id;const step=t.repeat==='daily'?1:7;let d=addDays(parseDay(t.date),step);while(dayKey(d)<=today){const k=dayKey(d);if(!next.some(x=>(x.series||x.id)===series&&x.date===k))next.push({...t,id:crypto.randomUUID(),series,date:k,done:false,completedAt:undefined});d=addDays(d,step)}}}if(JSON.stringify(next)!==JSON.stringify(tasks))setTasks(next)},[today,tasks]);
@@ -51,19 +57,21 @@ export function TaskPanel({ tasks, setTasks, focus, rest, subjects, onStart, act
       <div className="heading">
         <h2>Tasks <small>· {label}</small></h2>
         <div className="row">
-          {date !== today && <button className="chip" onClick={() => setDate(today)}>Today</button>}
+          {date !== today && <button className="chip" onClick={() => chooseDate(today)}>Today</button>}
           <button className="icon" onClick={openPicker} aria-label="Pick a date" title="Pick a date"><Calendar /></button>
-          <input ref={picker} className="hidden-date" type="date" tabIndex={-1} aria-hidden="true" value={date} onChange={e => e.target.value && setDate(e.target.value)} />
+          <input ref={picker} className="hidden-date" type="date" tabIndex={-1} aria-hidden="true" value={date} onChange={e => e.target.value && chooseDate(e.target.value)} />
         </div>
       </div>
 
-      <div className="strip" role="group" aria-label="Choose day">
+      <div className={`strip ${direction}`} role="group" aria-label="Choose day">
         {strip.map(d => {
           const k = dayKey(d);
           return (
-            <button key={k} className={(k === date ? 'sel ' : '') + (k === today ? 'now ' : '') + (hasTasks.has(k) ? 'has' : '')} onClick={() => setDate(k)} aria-pressed={k === date} aria-label={d.toDateString()}>
-              <small>{WD[d.getDay()]}</small>
-              <b>{d.getDate()}</b>
+            <button key={strip.indexOf(d)} className={(k === date ? 'sel ' : '') + (k === today ? 'now ' : '') + (hasTasks.has(k) ? 'has' : '')} onClick={() => chooseDate(k)} aria-pressed={k === date} aria-label={d.toDateString()}>
+              <span className="strip-label" key={k}>
+                <small>{WD[d.getDay()]}</small>
+                <b>{d.getDate()}</b>
+              </span>
             </button>
           );
         })}
