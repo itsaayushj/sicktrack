@@ -1,5 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-const keys=['progression-v1','theme','subjects','sessions','break-history-v5','tasks','subject-custom-colors','archived-subjects','long-goals','goals','focus','rest','pomodoro-overtime','break-overtime','selected-subject','timer-mode','active-task-v42','layout-v1','timer-state-v4','interface-scale','desktop-alerts','desktop-sound'];
+const keys=['progression-v1','theme','subjects','sessions','break-history-v5','tasks','subject-custom-colors','archived-subjects','long-goals','goals','focus','rest','pomodoro-overtime','break-overtime','selected-subject','timer-mode','active-task-v42','layout-v1','timer-state-v4','interface-scale','desktop-alerts','desktop-sound','sync-auto-apply'];
 type Data=Record<string,string>;
 let cache:Data={}; let queue=Promise.resolve(); let failure=''; let replacing=false;
 export const desktop=isTauri();
@@ -14,16 +14,19 @@ export function applyZoom(n:number){if(desktop)invoke('interface_zoom',{scale:n/
 export async function quitDesktop(){await queue; if(failure) throw Error(failure); await invoke("quit_app");}
 
 // Manual checkpoint: freeze UI, flush writes, apply atomically, then reload cache.
+export function syncTimerBusy(){
+ try {const timer=JSON.parse(getStored('timer-state-v4')||'null');return !!(timer?.running || (timer?.elapsed||0)>0);}catch{return true;}
+}
 export async function applyPendingSync(){
  if(replacing)return;
- const timer=JSON.parse(getStored('timer-state-v4')||'null');
- if(timer?.running || (timer?.elapsed||0)>0)throw Error('Finish and reset your timer before applying sync.');
+ if(syncTimerBusy())throw Error('Finish and reset your timer before applying sync.');
  replacing=true;
+ const root=document.getElementById('root');if(root)root.inert=true;
  const cover=document.createElement('div');
  cover.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#171717;color:white;display:grid;place-items:center';
  cover.textContent='Applying pending sync…';document.body.appendChild(cover);
  const block=(e:Event)=>{e.preventDefault();e.stopImmediatePropagation();};
  window.addEventListener('keydown',block,true);window.addEventListener('pointerdown',block,true);
  try{await queue;if(failure)throw Error(failure);await invoke('sync_apply_pending');location.reload();}
- catch(e){replacing=false;cover.remove();window.removeEventListener('keydown',block,true);window.removeEventListener('pointerdown',block,true);throw e;}
+ catch(e){replacing=false;if(root)root.inert=false;cover.remove();window.removeEventListener('keydown',block,true);window.removeEventListener('pointerdown',block,true);throw e;}
 }

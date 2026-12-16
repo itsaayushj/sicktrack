@@ -22,7 +22,7 @@ async fn main()->Result<(),String>{
  let transport=sync_transport::Transport::new()?;
  match args.get(1).map(String::as_str){
  Some("pair")=>{if sync_client::status(&db)?.is_some(){return Err("Already paired".into());} let address=args.get(2).ok_or("Missing address")?;
- let invite=std::fs::read_to_string(std::path::Path::new(&home).join(".local/share/com.sicktrack.desktop/pairing-invite")).map_err(err)?;
+ let invite=std::fs::read_to_string(std::path::PathBuf::from(std::env::var("XDG_DATA_HOME").unwrap_or_else(|_| format!("{home}/.local/share"))).join("com.sicktrack.desktop/pairing-invite")).map_err(err)?;
  let key:[u8;32]=hex::decode(invite.trim()).map_err(err)?.try_into().map_err(|_|"Invalid invitation")?;
  let r=transport.send(address,"pair",serde_json::json!({"action":"request","name":"Rust Sync Probe"}),&key,None).await?; if r["status"]!="pending"{return Err("Unexpected pairing response".into());}
  println!("Approve in SICKTRACK, then press Enter"); let mut line=String::new(); std::io::stdin().read_line(&mut line).map_err(err)?;
