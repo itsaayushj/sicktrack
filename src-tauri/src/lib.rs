@@ -21,6 +21,7 @@ mod sync_exchange;
 mod sync_devices;
 mod sync_pairing;
 mod sync_settings;
+mod sync_client;
 #[tauri::command]
 fn sync_identity(store: State<Store>) -> Result<sync_foundation::Identity, String> {
  let db = store.db.lock().map_err(err)?;
@@ -108,6 +109,7 @@ pub fn run() {
   sync_merge::migrate(&db).map_err(std::io::Error::other)?;
   sync_exchange::init_inbox(&db).map_err(std::io::Error::other)?;
   sync_devices::migrate(&db).map_err(std::io::Error::other)?;
+  sync_client::migrate(&db).map_err(std::io::Error::other)?;
   sync_settings::secure_dir(&dir)?;
   app.manage(Store{db:Mutex::new(db),dir});
   let handle=app.handle().clone();
