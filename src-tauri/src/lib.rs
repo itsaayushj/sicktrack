@@ -15,6 +15,7 @@ type Data = BTreeMap<String, String>;
 struct Store { db: Mutex<Connection>, dir: PathBuf }
 mod sync_foundation;
 mod sync_records;
+mod sync_merge;
 #[tauri::command]
 fn sync_identity(store: State<Store>) -> Result<sync_foundation::Identity, String> {
  let db = store.db.lock().map_err(err)?;
@@ -82,6 +83,7 @@ pub fn run() {
   db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS storage(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY);")?;
   sync_foundation::migrate(&db)?;
   sync_records::migrate(&db).map_err(std::io::Error::other)?;
+  sync_merge::migrate(&db).map_err(std::io::Error::other)?;
   app.manage(Store{db:Mutex::new(db),dir});
   if cfg!(debug_assertions) {app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;}
   Ok(())

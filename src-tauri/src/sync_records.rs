@@ -45,10 +45,11 @@ pub fn track(db: &Connection, key: &str, raw: &str) -> Result<(), String> {
 
 fn change(db: &Connection, key: &str, id: &str, payload: Option<&str>) -> Result<(), String> {
     let deleted = i64::from(payload.is_none());
+    let version: i64 = db.query_row("SELECT COALESCE(MAX(version),0)+1 FROM sync_changes", [], |r| r.get(0)).map_err(super::err)?;
     let device = super::sync_foundation::identity(db).map_err(super::err)?.device_id;
-    db.execute("INSERT INTO sync_changes(collection,record_id,payload,deleted,device_id) VALUES (?1,?2,?3,?4,?5)",params![key,id,payload,deleted,device]).map_err(super::err)?;
+    db.execute("INSERT INTO sync_changes(collection,record_id,payload,deleted,device_id,version) VALUES (?1,?2,?3,?4,?5,?6)",params![key,id,payload,deleted,device,version]).map_err(super::err)?;
     let revision = db.last_insert_rowid();
-    db.execute("INSERT INTO sync_records(collection,record_id,payload,deleted,revision,device_id) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(collection,record_id) DO UPDATE SET payload=excluded.payload,deleted=excluded.deleted,revision=excluded.revision,device_id=excluded.device_id",params![key,id,payload,deleted,revision,device]).map_err(super::err)?;
+    db.execute("INSERT INTO sync_records(collection,record_id,payload,deleted,revision,device_id,version) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(collection,record_id) DO UPDATE SET payload=excluded.payload,deleted=excluded.deleted,revision=excluded.revision,device_id=excluded.device_id,version=excluded.version",params![key,id,payload,deleted,revision,device,version]).map_err(super::err)?;
     Ok(())
 }
 
@@ -70,6 +71,7 @@ mod tests {
         let db=Connection::open_in_memory().unwrap();
         super::super::sync_foundation::migrate(&db).unwrap();
         migrate(&db).unwrap();
+        super::super::sync_merge::migrate(&db).unwrap();
         let raw=r#"[{"id":"a","done":false}]"#;
         track(&db,"tasks",raw).unwrap();
         track(&db,"tasks",raw).unwrap();
