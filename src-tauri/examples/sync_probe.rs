@@ -1,10 +1,11 @@
-//! Isolated manual client; never opens the desktop database.
+//! Isolated manual and automatic client; never opens the desktop database.
 #![allow(dead_code)]
 #[path="../src/sync_foundation.rs"] mod sync_foundation;
 #[path="../src/sync_records.rs"] mod sync_records;
 #[path="../src/sync_merge.rs"] mod sync_merge;
 #[path="../src/sync_client.rs"] mod sync_client;
 #[path="../src/sync_transport.rs"] mod sync_transport;
+#[path="../src/sync_worker.rs"] mod sync_worker;
 fn err(e:impl std::fmt::Display)->String{e.to_string()}
 #[tokio::main(flavor="current_thread")]
 async fn main()->Result<(),String>{
@@ -12,6 +13,9 @@ async fn main()->Result<(),String>{
  let home=std::env::var("HOME").map_err(err)?;
  let dir=std::path::Path::new(&home).join(".sicktrack-sync-probe");
  #[cfg(unix)] {use std::os::unix::fs::{DirBuilderExt,PermissionsExt}; std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(err)?; std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).map_err(err)?;}
+ // Hold an OS-backed exclusive lock for the lifetime of every probe command.
+ let lock=std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("probe.lock")).map_err(err)?;
+ lock.try_lock().map_err(|e|format!("Cannot lock probe database (another probe may be running): {e}"))?;
  let mut db=rusqlite::Connection::open(dir.join("client.db")).map_err(err)?;
  db.execute_batch("CREATE TABLE IF NOT EXISTS storage(key TEXT PRIMARY KEY,value TEXT NOT NULL)").map_err(err)?;
  sync_foundation::migrate(&db).map_err(err)?; sync_records::migrate(&db)?; sync_merge::migrate(&db)?; sync_client::migrate(&db)?;
@@ -85,7 +89,11 @@ async fn main()->Result<(),String>{
     tx.commit().map_err(err)?;
     println!("Local test task operation completed: {}", action);
  }
+ Some("watch")=>{
+    let interval=args.get(2).map(|v|v.parse::<u64>().map_err(err)).transpose()?.unwrap_or(30);
+    sync_worker::watch(&mut db,&transport,interval).await?;
+ }
  Some("status")=>{},
- _=>return Err("Use pair ADDRESS, sync, or status".into())}
+ _=>return Err("Use pair ADDRESS, sync, watch [SECONDS], status, add-test-task, complete-test-task, or delete-test-task".into())}
  println!("{}",serde_json::to_string_pretty(&sync_client::status(&db)?).map_err(err)?); Ok(())
 }
