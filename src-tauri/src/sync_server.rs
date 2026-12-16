@@ -21,7 +21,7 @@ fn detect() -> Result<Ipv4Addr,String> {
     }
 }
 fn router(exchange: super::sync_exchange::Exchange) -> Router {
-    Router::new().route("/health", get(|| async { Json(serde_json::json!({"service":"SICKTRACK", "status":"ok", "protocol":1})) })).route("/sync/v1/pull", post(super::sync_exchange::pull)).with_state(exchange)
+    Router::new().route("/health", get(|| async { Json(serde_json::json!({"service":"SICKTRACK", "status":"ok", "protocol":1})) })).route("/sync/v1/pull", post(super::sync_exchange::pull)).route("/sync/v1/push", post(super::sync_exchange::push)).with_state(exchange)
 }
 #[tauri::command]
 pub fn sync_server_start(app: tauri::AppHandle, server: State<Server>, bind_ip: Option<String>) -> Result<Status,String> {
@@ -32,7 +32,10 @@ pub fn sync_server_start(app: tauri::AppHandle, server: State<Server>, bind_ip: 
     let listener = std::net::TcpListener::bind(SocketAddrV4::new(ip,PORT)).map_err(super::err)?;
     listener.set_nonblocking(true).map_err(super::err)?;
     let address = format!("http://{}:{}",ip,PORT);
-    let exchange = super::sync_exchange::Exchange { app, key: super::sync_exchange::key()? };
+    let sandbox = if std::env::var("SICKTRACK_SYNC_SANDBOX").as_deref()==Ok("1") {
+        Some(std::sync::Arc::new(Mutex::new(super::sync_exchange::Sandbox::new()?)))
+    } else { None };
+    let exchange = super::sync_exchange::Exchange { app, key: super::sync_exchange::key()?, sandbox };
     let (stop, rx) = oneshot::channel();
     let task = tauri::async_runtime::spawn(async move {
         match tokio::net::TcpListener::from_std(listener) {

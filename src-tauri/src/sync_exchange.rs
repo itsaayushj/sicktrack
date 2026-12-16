@@ -1,4 +1,4 @@
-//! Read-only encrypted exchange. Incoming writes intentionally deferred.
+//! Encrypted exchange; uploads enabled only in isolated test mode.
 use axum::{extract::State, http::StatusCode, Json};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce, KeyInit, aead::{Aead, Payload}};
 use serde::{Deserialize, Serialize};
@@ -6,7 +6,42 @@ use tauri::Manager;
 use super::{Store, sync_merge::Change};
 
 #[derive(Clone)]
-pub struct Exchange { pub app: tauri::AppHandle, pub key: Option<[u8;32]> }
+pub struct Exchange { pub app: tauri::AppHandle, pub key: Option<[u8;32]>, pub sandbox: Option<std::sync::Arc<std::sync::Mutex<Sandbox>>> }
+pub struct Sandbox { db: rusqlite::Connection, nonces: std::collections::HashSet<String> }
+impl Sandbox {
+    pub fn new() -> Result<Self,String> {
+        let db=rusqlite::Connection::open_in_memory().map_err(super::err)?;
+        db.execute_batch("CREATE TABLE storage(key TEXT PRIMARY KEY,value TEXT NOT NULL)").map_err(super::err)?;
+        super::sync_foundation::migrate(&db).map_err(super::err)?;
+        super::sync_records::migrate(&db)?;
+        super::sync_merge::migrate(&db)?;
+        Ok(Self{db,nonces:Default::default()})
+    }
+    fn apply(&mut self, nonce:String, changes:&[Change]) -> Result<usize,StatusCode> {
+        if changes.is_empty() || changes.len()>100 {return Err(StatusCode::BAD_REQUEST);}
+        if self.nonces.contains(&nonce) {return Err(StatusCode::CONFLICT);}
+        if self.nonces.len()>=10000 {return Err(StatusCode::SERVICE_UNAVAILABLE);}
+        let count=super::sync_merge::merge(&mut self.db,changes).map_err(|_|StatusCode::BAD_REQUEST)?;
+        self.nonces.insert(nonce);
+        Ok(count)
+    }
+}
+const PUSH_REQUEST: &[u8]=b"sicktrack/v1/push/request";
+const PUSH_RESPONSE: &[u8]=b"sicktrack/v1/push/response";
+#[derive(Deserialize)]
+struct Push { changes: Vec<Change> }
+pub async fn push(State(state):State<Exchange>, Json(e):Json<Envelope>) -> Result<Json<Envelope>,StatusCode> {
+    let key=state.key.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let bytes=decrypt(&key,&e,PUSH_REQUEST).map_err(|_|StatusCode::UNAUTHORIZED)?;
+    let sandbox=state.sandbox.ok_or(StatusCode::FORBIDDEN)?;
+    let req:Push=serde_json::from_slice(&bytes).map_err(|_|StatusCode::BAD_REQUEST)?;
+    let nonce=e.nonce.to_ascii_lowercase();
+    let count=tokio::task::spawn_blocking(move || {
+        sandbox.lock().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?.apply(nonce,&req.changes)
+    }).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)??;
+    let mut aad=PUSH_RESPONSE.to_vec(); aad.extend_from_slice(e.nonce.as_bytes());
+    encrypt(&key,&serde_json::to_vec(&serde_json::json!({"applied":count})).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?,&aad).map(Json).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)
+}
 #[derive(Deserialize, Serialize)]
 pub struct Envelope { nonce: String, ciphertext: String }
 #[derive(Deserialize)]
@@ -55,7 +90,9 @@ pub async fn pull(State(state):State<Exchange>, Json(e):Json<Envelope>) -> Resul
     let req:Pull=serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
     if req.after<0 {return Err(StatusCode::BAD_REQUEST);}
     let app=state.app.clone();
+    let sandbox=state.sandbox.clone();
     let result=tokio::task::spawn_blocking(move || {
+        if let Some(sandbox)=sandbox { return page(&sandbox.lock().map_err(super::err)?.db,req.after); }
         let store=app.state::<Store>(); let db=store.db.lock().map_err(super::err)?;
         page(&db,req.after)
     }).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -67,6 +104,20 @@ pub async fn pull(State(state):State<Exchange>, Json(e):Json<Envelope>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn sandbox_upload() {
+        let mut s=Sandbox::new().unwrap();
+        let c=Change{collection:"tasks".into(),record_id:"a".into(),payload:Some(serde_json::json!({"id":"a","name":"test"})),version:1,device_id:"test".into()};
+        assert_eq!(s.apply("1".into(),&[c.clone()]).unwrap(),1);
+        assert_eq!(s.apply("1".into(),&[c.clone()]),Err(StatusCode::CONFLICT));
+        assert_eq!(s.apply("2".into(),&[c.clone()]).unwrap(),0);
+        let mut invalid=c.clone(); invalid.record_id="bad".into();
+        let mut newer=c.clone(); newer.version=2;
+        assert!(s.apply("3".into(),&[newer,invalid]).is_err());
+        assert_eq!(page(&s.db,0).unwrap().entries.len(),1);
+        let mut deleted=c; deleted.version=2; deleted.payload=None;
+        assert_eq!(s.apply("4".into(),&[deleted]).unwrap(),1);
+        assert!(page(&s.db,1).unwrap().entries[0].change.payload.is_none());
+    }
     #[test] fn authenticated_envelope() {
         let k=[7;32]; let mut e=encrypt(&k,b"hello",REQUEST).unwrap();
         assert_eq!(decrypt(&k,&e,REQUEST).unwrap(),b"hello");
