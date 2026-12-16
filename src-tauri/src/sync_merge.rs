@@ -73,8 +73,38 @@ mod tests {
         Change {collection:"tasks".into(),record_id:id.into(),version,device_id:device.into(),payload:if deleted {None} else {Some(serde_json::json!({"id":id,"name":device}))}}
     }
     #[test]
+    fn additional_collections_round_trip() {
+        let a=db(); let mut b=db();
+        let inputs = [
+            ("break-history-v5", serde_json::json!({"id":"break1","date":"2026-12-16","seconds":15})),
+            ("long-goals", serde_json::json!({"id":"goal1","text":"Study","done":false})),
+        ];
+        for (key, value) in inputs {
+            let raw=serde_json::to_string(&vec![value.clone()]).unwrap();
+            a.execute("INSERT INTO storage(key,value) VALUES (?1,?2)",params![key,raw]).unwrap();
+        }
+        super::super::sync_records::seed(&a).unwrap();
+        super::super::sync_records::seed(&a).unwrap();
+        assert_eq!(a.query_row("SELECT count(*) FROM sync_changes",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        let changes: Vec<Change> = {
+            let mut stmt=a.prepare("SELECT collection,record_id,payload,version,device_id FROM sync_changes ORDER BY revision").unwrap();
+            stmt.query_map([],|r| {
+                let raw:String=r.get(2)?;
+                Ok(Change{collection:r.get(0)?,record_id:r.get(1)?,payload:Some(serde_json::from_str(&raw).unwrap()),version:r.get(3)?,device_id:r.get(4)?})
+            }).unwrap().collect::<Result<Vec<_>,_>>().unwrap()
+        };
+        assert_eq!(merge(&mut b,&changes).unwrap(),2);
+        assert_eq!(merge(&mut b,&changes).unwrap(),0);
+        for key in ["break-history-v5","long-goals"] {
+            let read=|db:&Connection|db.query_row("SELECT value FROM storage WHERE key=?1",[key],|r|r.get::<_,String>(0)).unwrap();
+            assert_eq!(read(&a),read(&b));
+            super::super::sync_records::track(&a,key,"[]").unwrap();
+        }
+        assert_eq!(a.query_row("SELECT count(*) FROM sync_records WHERE deleted=1",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+    }
+    #[test]
     fn convergence_and_duplicates() {
-        let mut a=db(); let mut b=db();
+        let a=db(); let mut b=db();
         let changes=vec![change("a",1,"pc",false),change("a",1,"phone",false),change("a",1,"pc",true),change("b",2,"phone",false)];
         merge(&mut a,&changes).unwrap();
         merge(&mut b,&changes.iter().cloned().rev().collect::<Vec<_>>()).unwrap();

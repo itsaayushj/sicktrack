@@ -2,7 +2,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub const KEYS: [&str; 2] = ["tasks", "sessions"];
+pub const KEYS: [&str; 4] = ["tasks", "sessions", "break-history-v5", "long-goals"];
 
 pub fn migrate(db: &Connection) -> Result<(), String> {
     let tx = db.unchecked_transaction().map_err(super::err)?;
