@@ -1,3 +1,4 @@
+import {effectiveMilestones,type Milestone} from './milestones';
 import {useProgression, Progression, Companion} from './components/Progression';
 import {applyZoom} from './storage';
 import {Analytics, type BreakLog} from './components/Analytics';
@@ -27,7 +28,7 @@ export default function App() {
   const [tasks, setTasks] = stored<Task[]>('tasks', []);
   const [colors,setColors]=stored<Record<string,string>>('subject-custom-colors',{});
   const [archived,setArchived]=stored<string[]>('archived-subjects',[]);
-  const [longGoals,setLongGoals]=stored<{id:string;text:string;done:boolean}[]>('long-goals',[]);
+  const [longGoals,setLongGoals]=stored<Milestone[]>('long-goals',[]);
   const [goalText,setGoalText]=useState('');
   const [goals, setGoals] = stored<number[]>('goals', [35, 140]);
   const [focus, setFocus] = stored('focus', 25);
@@ -128,7 +129,7 @@ export default function App() {
     })),
   }), [sessions, subjects, days.join(), theme, colors]);
 
-  const gameProps={sessions,tasks,subjects,goals,longGoals,running:timer.running,breaking:timer.running&&timer.phase!=='Focus'&&mode!=='Stopwatch'};
+  const gameProps={sessions,tasks,subjects,goals,longGoals:effectiveMilestones(longGoals,sessions),running:timer.running,breaking:timer.running&&timer.phase!=='Focus'&&mode!=='Stopwatch'};
   const game=useProgression(gameProps);
   const css = Object.fromEntries(['bg', 'panel', 'surface', 'fg', 'muted', 'accent', 'secondary', 'green'].map((k, i) => ['--' + k, palette[i]])) as React.CSSProperties;
   useEffect(()=>{document.documentElement.style.backgroundColor=palette[0];document.body.style.backgroundColor=palette[0];},[palette[0]]);
@@ -156,7 +157,7 @@ export default function App() {
       ) : (
         <Layout analytics={()=>setPage(true)} left={<SubjectsPanel
             subjects={subjects.filter(s=>!archived.includes(s))}
-            colors={colors} onEdit={(old,name,color)=>{if(!old){setSubjects(xs=>[...xs,name]);}else if(old!==name){setSubjects(xs=>xs.map(x=>x===old?name:x));setSessions(xs=>xs.map(x=>x.subject===old?{...x,subject:name}:x));setTasks(xs=>xs.map(x=>x.subject===old?{...x,subject:name}:x));if(selected===old)setSelected(name);}else if(!subjects.includes(name))setSubjects(xs=>[...xs,name]);setColors(xs=>({...xs,[name]:color}));if(!selected)setSelected(name);}} onArchive={s=>{setArchived(xs=>[...xs,s]);if(selected===s)setSelected(subjects.find(x=>x!==s&&!archived.includes(x))||'');}} allSubjects={subjects}
+            colors={colors} onEdit={(old,name,color)=>{if(!old){setSubjects(xs=>[...xs,name]);}else if(old!==name){setSubjects(xs=>xs.map(x=>x===old?name:x));setSessions(xs=>xs.map(x=>x.subject===old?{...x,subject:name}:x));setTasks(xs=>xs.map(x=>x.subject===old?{...x,subject:name}:x));setLongGoals(xs=>xs.map(x=>x.subject===old?{...x,subject:name}:x));if(selected===old)setSelected(name);}else if(!subjects.includes(name))setSubjects(xs=>[...xs,name]);setColors(xs=>({...xs,[name]:color}));if(!selected)setSelected(name);}} onArchive={s=>{setArchived(xs=>[...xs,s]);if(selected===s)setSelected(subjects.find(x=>x!==s&&!archived.includes(x))||'');}} allSubjects={subjects}
             selected={selected}
             setSelected={selectSubject}
             locked={timer.running || timer.elapsed>0}

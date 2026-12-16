@@ -266,3 +266,9 @@ main,main.analytics-workspace{height:100dvh;min-height:100%;width:100%;min-width
 @keyframes strip-forward{from{transform:translateX(12px);opacity:.45}to{transform:translateX(0);opacity:1}}
 @keyframes strip-backward{from{transform:translateX(-12px);opacity:.45}to{transform:translateX(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.strip.forward .strip-label,.strip.backward .strip-label{animation:none}}
+.milestone-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;padding:12px;border:1px solid var(--surface);border-radius:8px}.milestone-form label{display:flex;flex-direction:column;gap:5px;min-width:0}.milestone-form label.row{flex-direction:row}.milestone-item{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--surface);border-radius:8px;min-width:0}.milestone-item .heading{justify-content:space-between;flex-wrap:wrap}.milestone-item input[type=number]{width:125px}.milestone-item details small{display:block}.milestone-item strong{overflow-wrap:anywhere}
+
+.milestone-finished { opacity: .65; }
+.milestone-finished progress { filter: grayscale(1); }
+.milestone-completed { margin-top: 12px; }
+.milestone-completed summary { cursor: pointer; }
