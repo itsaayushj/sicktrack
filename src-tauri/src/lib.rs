@@ -14,6 +14,7 @@ fn quit_app(app: tauri::AppHandle) { app.state::<Quitting>().0.store(true, Order
 type Data = BTreeMap<String, String>;
 struct Store { db: Mutex<Connection>, dir: PathBuf }
 mod sync_foundation;
+mod sync_records;
 #[tauri::command]
 fn sync_identity(store: State<Store>) -> Result<sync_foundation::Identity, String> {
  let db = store.db.lock().map_err(err)?;
@@ -36,22 +37,27 @@ fn backup(store: &Store, db: &Connection, force: bool) -> Result<(),String> {
 #[tauri::command]
 fn storage_load(store: State<Store>, legacy: Data) -> Result<Data,String> {
  let mut db=store.db.lock().map_err(err)?;
+ backup(&store,&db,false)?;
  let tx=db.transaction().map_err(err)?;
  let initialized: i64=tx.query_row("SELECT count(*) FROM metadata WHERE key='initialized'",[],|r|r.get(0)).map_err(err)?;
  if initialized==0 { for (k,v) in legacy {tx.execute("INSERT OR IGNORE INTO storage VALUES (?1,?2)",params![k,v]).map_err(err)?;} tx.execute("INSERT INTO metadata VALUES ('initialized')",[]).map_err(err)?; }
+ sync_records::seed(&tx)?;
  tx.commit().map_err(err)?; backup(&store,&db,false)?; read(&db)
 }
 #[tauri::command]
 fn storage_set(store: State<Store>, key: String, value: String) -> Result<(),String> {
- let db=store.db.lock().map_err(err)?;
- db.execute("INSERT INTO storage VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value]).map_err(err)?;
+ let mut db=store.db.lock().map_err(err)?;
+ let tx=db.transaction().map_err(err)?;
+ sync_records::track(&tx,&key,&value)?;
+ tx.execute("INSERT INTO storage VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value]).map_err(err)?;
+ tx.commit().map_err(err)?;
  backup(&store,&db,false)
 }
 #[tauri::command]
 fn storage_replace(store: State<Store>, data: Data) -> Result<(),String> {
  let mut db=store.db.lock().map_err(err)?; backup(&store,&db,true)?;
  let tx=db.transaction().map_err(err)?; tx.execute("DELETE FROM storage",[]).map_err(err)?;
- for (k,v) in data {tx.execute("INSERT INTO storage VALUES (?1,?2)",params![k,v]).map_err(err)?;} tx.commit().map_err(err)
+ for (k,v) in data {tx.execute("INSERT INTO storage VALUES (?1,?2)",params![k,v]).map_err(err)?;} sync_records::seed(&tx)?; tx.commit().map_err(err)
 }
 #[tauri::command]
 fn interface_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(),String> {window.set_zoom(scale.clamp(0.7,1.5)).map_err(err)}
@@ -75,6 +81,7 @@ pub fn run() {
   let db=Connection::open(dir.join("sicktrack.db"))?;
   db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS storage(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY);")?;
   sync_foundation::migrate(&db)?;
+  sync_records::migrate(&db).map_err(std::io::Error::other)?;
   app.manage(Store{db:Mutex::new(db),dir});
   if cfg!(debug_assertions) {app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;}
   Ok(())
