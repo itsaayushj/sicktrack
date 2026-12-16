@@ -31,7 +31,7 @@ pub fn merge(db: &mut Connection, changes: &[Change]) -> Result<usize,String> {
     let tx = db.transaction().map_err(err)?;
     let mut count = 0;
     for c in changes {
-        if !super::sync_records::KEYS.contains(&c.collection.as_str()) || c.record_id.is_empty() || c.device_id.is_empty() || c.version <= 0 || c.version >= i64::MAX-1 { return Err("Invalid change".into()); }
+        if !super::sync_records::COLLECTIONS.contains(&c.collection.as_str()) || c.record_id.is_empty() || c.device_id.is_empty() || c.version <= 0 || c.version >= i64::MAX-1 { return Err("Invalid change".into()); }
         if let Some(p) = &c.payload {
             if p.get("id").and_then(Value::as_str) != Some(c.record_id.as_str()) { return Err("Payload ID mismatch".into()); }
         }
@@ -50,10 +50,17 @@ pub fn merge(db: &mut Connection, changes: &[Change]) -> Result<usize,String> {
         count += 1;
     }
     for key in super::sync_records::KEYS {
-        let mut stmt = tx.prepare("SELECT payload FROM sync_records WHERE collection=?1 AND deleted=0 ORDER BY revision").map_err(err)?;
+        let mut stmt = tx.prepare("SELECT payload FROM sync_records WHERE collection=?1 AND deleted=0 ORDER BY record_id").map_err(err)?;
         let rows = stmt.query_map([key], |r|r.get::<_,String>(0)).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
-        let values = rows.iter().map(|s|serde_json::from_str::<Value>(s)).collect::<Result<Vec<_>,_>>().map_err(err)?;
-        tx.execute("INSERT INTO storage(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,serde_json::to_string(&values).map_err(err)?]).map_err(err)?;
+        let mut values = rows.iter().map(|s|serde_json::from_str::<Value>(s)).collect::<Result<Vec<_>,_>>().map_err(err)?;
+        if key=="long-goals" {
+            let mut es=tx.prepare("SELECT payload FROM sync_records WHERE collection='milestone-events' AND deleted=0 ORDER BY record_id").map_err(err)?;
+            let events=es.query_map([],|r|r.get::<_,String>(0)).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
+            for goal in &mut values { let id=goal["id"].clone(); let mut list=vec![]; for raw in &events { let e:Value=serde_json::from_str(raw).map_err(err)?; if e["goal"]==id {list.push(e["event"].clone());} } if !list.is_empty() || goal["kind"]=="counter" {goal["events"]=Value::Array(list);} }
+        }
+        if values.is_empty() && !matches!(key,"tasks"|"sessions"|"break-history-v5"|"long-goals") { let exists:i64=tx.query_row("SELECT count(*) FROM sync_records WHERE collection=?1",[key],|r|r.get(0)).map_err(err)?; if exists==0 {continue;} }
+        let decoded=super::sync_records::decode(key,values)?;
+        tx.execute("INSERT INTO storage(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,serde_json::to_string(&decoded).map_err(err)?]).map_err(err)?;
     }
     tx.commit().map_err(err)?;
     Ok(count)
@@ -103,8 +110,25 @@ mod tests {
         assert_eq!(a.query_row("SELECT count(*) FROM sync_records WHERE deleted=1",[],|r|r.get::<_,i64>(0)).unwrap(),2);
     }
     #[test]
+    fn profile_and_counter_merge() {
+        let mut a=db();
+        let mut changes=vec![];
+        for (device, reward, event) in [("pc","task:a","e1"),("phone","task:b","e2")] {
+            for (collection,id,payload) in [
+                ("progression-v1",format!("reward:{reward}"),serde_json::json!({"id":format!("reward:{reward}"),"value":{"xp":15,"day":"2026-12-16"}})),
+                ("milestone-events",format!("g:{event}"),serde_json::json!({"id":format!("g:{event}"),"goal":"g","event":{"id":event,"delta":1,"date":"2026-12-16"}})),
+                ("long-goals","g".into(),serde_json::json!({"id":"g","kind":"counter","target":250})),
+            ] { changes.push(Change{collection:collection.into(),record_id:id,payload:Some(payload),version:1,device_id:device.into()}); }
+        }
+        merge(&mut a,&changes).unwrap();
+        assert_eq!(merge(&mut a,&changes).unwrap(),0);
+        let read=|key:&str| {let raw:String=a.query_row("SELECT value FROM storage WHERE key=?1",[key],|r|r.get(0)).unwrap();serde_json::from_str::<Value>(&raw).unwrap()};
+        assert_eq!(read("progression-v1")["rewards"].as_object().unwrap().len(),2);
+        assert_eq!(read("long-goals")[0]["events"].as_array().unwrap().len(),2);
+    }
+    #[test]
     fn convergence_and_duplicates() {
-        let a=db(); let mut b=db();
+        let mut a=db(); let mut b=db();
         let changes=vec![change("a",1,"pc",false),change("a",1,"phone",false),change("a",1,"pc",true),change("b",2,"phone",false)];
         merge(&mut a,&changes).unwrap();
         merge(&mut b,&changes.iter().cloned().rev().collect::<Vec<_>>()).unwrap();

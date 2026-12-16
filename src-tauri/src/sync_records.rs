@@ -2,7 +2,50 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub const KEYS: [&str; 4] = ["tasks", "sessions", "break-history-v5", "long-goals"];
+pub const KEYS: [&str; 9] = ["tasks", "sessions", "break-history-v5", "long-goals", "subjects", "archived-subjects", "subject-custom-colors", "goals", "progression-v1"];
+pub const COLLECTIONS: [&str; 10] = ["tasks", "sessions", "break-history-v5", "long-goals", "subjects", "archived-subjects", "subject-custom-colors", "goals", "progression-v1", "milestone-events"];
+fn array_records(key: &str) -> bool { matches!(key,"tasks"|"sessions"|"break-history-v5"|"long-goals") }
+fn wrap(id: &str, value: Value) -> Value { serde_json::json!({"id":id,"value":value}) }
+fn encode(key: &str, raw: &str) -> Result<Vec<Value>,String> {
+    let v: Value=serde_json::from_str(raw).map_err(super::err)?;
+    if array_records(key) { return serde_json::from_value(v).map_err(super::err); }
+    let mut out=Vec::new();
+    match key {
+        "subjects"|"archived-subjects" => for x in v.as_array().ok_or("Expected subject list")? { out.push(wrap(x.as_str().ok_or("Expected subject name")?,x.clone())); },
+        "goals" => for (i,x) in v.as_array().ok_or("Expected goals list")?.iter().enumerate() { out.push(wrap(&i.to_string(),x.clone())); },
+        "subject-custom-colors" => for (k,x) in v.as_object().ok_or("Expected colors map")? { out.push(wrap(k,x.clone())); },
+        "progression-v1" => {
+            let obj=v.as_object().ok_or("Expected profile")?;
+            for (k,x) in obj {
+                match k.as_str() {
+                    "rewards" => for (id,r) in x.as_object().ok_or("Expected rewards")? { out.push(wrap(&format!("reward:{id}"),r.clone())); },
+                    "owned"|"freezes" => for item in x.as_array().ok_or("Expected profile list")? { out.push(wrap(&format!("{k}:{}",item.as_str().ok_or("Expected string")?),item.clone())); },
+                    "freezeBought" => {},
+                    _ => out.push(wrap(&format!("setting:{k}"),x.clone())),
+                }
+            }
+        },
+        _ => return Err("Unknown collection".into()),
+    }
+    Ok(out)
+}
+pub fn decode(key:&str, rows:Vec<Value>) -> Result<Value,String> {
+    if array_records(key) { return Ok(Value::Array(rows)); }
+    let mut map=serde_json::Map::new();
+    for row in rows { let id=row["id"].as_str().ok_or("Missing ID")?.to_owned(); map.insert(id,row["value"].clone()); }
+    Ok(match key {
+        "subjects"|"archived-subjects" => Value::Array(map.into_values().collect()),
+        "goals" => { let mut values=vec![]; for (i,default) in [35,140].iter().enumerate() { values.push(map.remove(&i.to_string()).unwrap_or(serde_json::json!(default))); } Value::Array(values) },
+        "subject-custom-colors" => Value::Object(map),
+        "progression-v1" => {
+            let mut profile=serde_json::json!({"rewards":{},"owned":[],"freezes":[],"pet":"🐧","name":"Pip","equipped":"","enabled":true});
+            for (id,v) in map { if let Some(k)=id.strip_prefix("reward:") { profile["rewards"][k]=v; } else if id.starts_with("owned:") { profile["owned"].as_array_mut().unwrap().push(v); } else if id.starts_with("freezes:") { profile["freezes"].as_array_mut().unwrap().push(v); } else if let Some(k)=id.strip_prefix("setting:") { profile[k]=v; } }
+            profile["freezeBought"]=serde_json::json!(profile["freezes"].as_array().unwrap().len()); profile
+        },
+        _ => return Err("Unknown collection".into()),
+    })
+}
+
 
 pub fn migrate(db: &Connection) -> Result<(), String> {
     let tx = db.unchecked_transaction().map_err(super::err)?;
@@ -25,7 +68,15 @@ pub fn normalize(db: &Connection, raw: &str) -> Result<String, String> {
 
 pub fn track(db: &Connection, key: &str, raw: &str) -> Result<(), String> {
     if !KEYS.contains(&key) { return Ok(()); }
-    let rows: Vec<Value> = serde_json::from_str(raw).map_err(super::err)?;
+    let mut rows = encode(key,raw)?;
+    if key == "long-goals" {
+        let mut events=Vec::new();
+        for row in &mut rows { let id=row["id"].as_str().ok_or("Missing milestone ID")?.to_owned(); if let Some(es)=row.as_object_mut().and_then(|o|o.remove("events")) { for e in es.as_array().ok_or("Invalid events")? { let eid=e["id"].as_str().ok_or("Missing event ID")?; events.push(serde_json::json!({"id":format!("{id}:{eid}"),"goal":id,"event":e})); } } }
+        track_rows(db,"milestone-events",events)?;
+    }
+    track_rows(db,key,rows)
+}
+fn track_rows(db:&Connection,key:&str,rows:Vec<Value>)->Result<(),String> {
     let mut incoming = BTreeMap::new();
     for row in rows {
         let id = row.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or("Missing sync record ID")?.to_owned();
@@ -55,8 +106,9 @@ fn change(db: &Connection, key: &str, id: &str, payload: Option<&str>) -> Result
 
 pub fn seed(db: &Connection) -> Result<(), String> {
     for key in KEYS {
-        let raw: String = db.query_row("SELECT value FROM storage WHERE key=?1",[key],|r|r.get(0)).optional().map_err(super::err)?.unwrap_or_else(|| "[]".into());
-        let normalized = normalize(db,&raw)?;
+        let raw: Option<String> = db.query_row("SELECT value FROM storage WHERE key=?1",[key],|r|r.get(0)).optional().map_err(super::err)?;
+        let Some(raw)=raw else { track_rows(db,key,vec![])?; if key=="long-goals" {track_rows(db,"milestone-events",vec![])?;} continue; };
+        let normalized = if array_records(key) {normalize(db,&raw)?} else {raw.clone()};
         track(db,key,&normalized)?;
         if raw != normalized { db.execute("UPDATE storage SET value=?2 WHERE key=?1",params![key,normalized]).map_err(super::err)?; }
     }
