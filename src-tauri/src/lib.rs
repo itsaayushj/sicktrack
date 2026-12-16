@@ -17,6 +17,7 @@ mod sync_foundation;
 mod sync_records;
 mod sync_merge;
 mod sync_server;
+mod sync_exchange;
 #[tauri::command]
 fn sync_identity(store: State<Store>) -> Result<sync_foundation::Identity, String> {
  let db = store.db.lock().map_err(err)?;
@@ -78,7 +79,7 @@ pub fn run() {
     if let Some(w)=app.get_webview_window("main") { match event.id.as_ref() {
       "show" => { let _=w.show(); let _=w.unminimize(); let _=w.set_focus(); },
       "hide" => { let _=w.hide(); },
-      "lan-start" => { match sync_server::sync_server_start(app.state(), None) { Ok(_) => { let _=std::process::Command::new("notify-send").args(["SICKTRACK", "LAN health server started on port 47831"]).spawn(); }, Err(e) => { let _=std::process::Command::new("notify-send").args(["SICKTRACK LAN error", &e]).spawn(); } } },
+      "lan-start" => { match sync_server::sync_server_start(app.clone(), app.state(), None) { Ok(_) => { let _=std::process::Command::new("notify-send").args(["SICKTRACK", "LAN health server started on port 47831"]).spawn(); }, Err(e) => { let _=std::process::Command::new("notify-send").args(["SICKTRACK LAN error", &e]).spawn(); } } },
       "lan-stop" => { let _=sync_server::sync_server_stop(app.state()); },
       "quit" => { let _=w.emit("desktop-quit", ()); }, _=>{} } }
   });

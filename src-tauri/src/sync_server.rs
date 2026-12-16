@@ -1,5 +1,5 @@
 use std::{net::{Ipv4Addr, SocketAddrV4, UdpSocket}, sync::Mutex};
-use axum::{Router, routing::get, Json};
+use axum::{Router, routing::{get, post}, Json};
 use serde::Serialize;
 use tokio::sync::oneshot;
 use tauri::State;
@@ -20,11 +20,11 @@ fn detect() -> Result<Ipv4Addr,String> {
         _ => Err("No private IPv4 route found; specify your LAN IPv4 address manually".into()),
     }
 }
-fn router() -> Router {
-    Router::new().route("/health", get(|| async { Json(serde_json::json!({"service":"SICKTRACK", "status":"ok", "protocol":1})) }))
+fn router(exchange: super::sync_exchange::Exchange) -> Router {
+    Router::new().route("/health", get(|| async { Json(serde_json::json!({"service":"SICKTRACK", "status":"ok", "protocol":1})) })).route("/sync/v1/pull", post(super::sync_exchange::pull)).with_state(exchange)
 }
 #[tauri::command]
-pub fn sync_server_start(server: State<Server>, bind_ip: Option<String>) -> Result<Status,String> {
+pub fn sync_server_start(app: tauri::AppHandle, server: State<Server>, bind_ip: Option<String>) -> Result<Status,String> {
     let mut slot = server.0.lock().map_err(super::err)?;
     if let Some(r) = slot.as_ref() { return Ok(Status { running:true, address:Some(r.address.clone()) }); }
     let ip = match bind_ip { Some(s) => s.parse::<Ipv4Addr>().map_err(super::err)?, None => detect()? };
@@ -32,10 +32,11 @@ pub fn sync_server_start(server: State<Server>, bind_ip: Option<String>) -> Resu
     let listener = std::net::TcpListener::bind(SocketAddrV4::new(ip,PORT)).map_err(super::err)?;
     listener.set_nonblocking(true).map_err(super::err)?;
     let address = format!("http://{}:{}",ip,PORT);
+    let exchange = super::sync_exchange::Exchange { app, key: super::sync_exchange::key()? };
     let (stop, rx) = oneshot::channel();
     let task = tauri::async_runtime::spawn(async move {
         match tokio::net::TcpListener::from_std(listener) {
-            Ok(listener) => { if let Err(e) = axum::serve(listener,router()).with_graceful_shutdown(async { let _ = rx.await; }).await { log::error!("LAN server: {e}"); } },
+            Ok(listener) => { if let Err(e) = axum::serve(listener,router(exchange)).with_graceful_shutdown(async { let _ = rx.await; }).await { log::error!("LAN server: {e}"); } },
             Err(e) => log::error!("LAN listener: {e}"),
         }
     });
