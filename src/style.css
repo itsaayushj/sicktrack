@@ -272,3 +272,7 @@ main,main.analytics-workspace{height:100dvh;min-height:100%;width:100%;min-width
 .milestone-finished progress { filter: grayscale(1); }
 .milestone-completed { margin-top: 12px; }
 .milestone-completed summary { cursor: pointer; }
+
+.sync-settings{display:grid;gap:12px;max-width:850px}.sync-settings .a-card{display:grid;gap:10px}.sync-settings p{margin:0}.sync-settings small{display:block;color:var(--muted)}.sync-settings button{justify-self:start}.sync-settings label{display:grid;gap:5px;max-width:300px}.sync-address{font-family:monospace;overflow-wrap:anywhere}.sync-device{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}.sync-confirm{border:1px solid var(--line);padding:12px;border-radius:8px}.sync-confirm p{margin-bottom:10px}
+
+.sync-settings{max-width:none;grid-template-columns:minmax(0,1fr) minmax(260px,340px);align-items:start}.sync-main{display:grid;gap:12px;min-width:0}.sync-pair{min-width:0}.sync-qr{width:100%;max-width:280px;justify-self:center;image-rendering:pixelated}.sync-settings>[role=alert]{grid-column:1/-1}@media(max-width:850px){.sync-settings{grid-template-columns:minmax(0,1fr)}}

@@ -20,6 +20,7 @@ mod sync_server;
 mod sync_exchange;
 mod sync_devices;
 mod sync_pairing;
+mod sync_settings;
 #[tauri::command]
 fn sync_identity(store: State<Store>) -> Result<sync_foundation::Identity, String> {
  let db = store.db.lock().map_err(err)?;
@@ -32,12 +33,12 @@ fn read(db: &Connection) -> Result<Data,String> {
  rows.collect::<Result<Data,_>>().map_err(err)
 }
 fn backup(store: &Store, db: &Connection, force: bool) -> Result<(),String> {
- let dir=store.dir.join("backups"); fs::create_dir_all(&dir).map_err(err)?;
+ let dir=store.dir.join("backups"); fs::create_dir_all(&dir).map_err(err)?; sync_settings::private_dir(&dir).map_err(err)?;
  let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(err)?.as_secs();
  let name=if force {format!("before-import-{}.json",now)} else {format!("daily-{}.json",now/86400)};
  let path=dir.join(name); if path.exists() {return Ok(())}
  let data=read(db)?; if data.is_empty(){return Ok(())}
- let temp=path.with_extension("tmp"); fs::write(&temp,serde_json::to_vec_pretty(&data).map_err(err)?).map_err(err)?; fs::rename(temp,path).map_err(err)
+ let temp=path.with_extension("tmp"); fs::write(&temp,serde_json::to_vec_pretty(&data).map_err(err)?).map_err(err)?; sync_settings::secure_file(&temp).map_err(err)?; fs::rename(temp,path).map_err(err)
 }
 #[tauri::command]
 fn storage_load(store: State<Store>, legacy: Data) -> Result<Data,String> {
@@ -91,21 +92,27 @@ pub fn run() {
       "pair-create" => { let result=sync_pairing::create(app); let message=result.err().unwrap_or("Invitation created (5 minutes)".into()); let _=std::process::Command::new("notify-send").args(["SICKTRACK",&message]).spawn(); },
       "pair-approve" => { let result=sync_pairing::approve(app); let message=result.err().unwrap_or("Pairing approved".into()); let _=std::process::Command::new("notify-send").args(["SICKTRACK",&message]).spawn(); },
       "pair-reject" => { sync_pairing::reject(app); },
-      "lan-stop" => { let _=sync_server::sync_server_stop(app.state()); },
+      "lan-stop" => { let _=sync_server::sync_server_stop(app.clone(),app.state()); },
       "quit" => { let _=w.emit("desktop-quit", ()); }, _=>{} } }
   });
   if let Some(icon)=app.default_window_icon() { tray=tray.icon(icon.clone()); }
   tray.build(app)?;
   let dir=app.path().app_data_dir()?; fs::create_dir_all(&dir)?;
+  sync_settings::secure_dir(&dir)?;
+  sync_settings::remove_invite(&dir);
   let db=Connection::open(dir.join("sicktrack.db"))?;
+  sync_settings::secure_file(&dir.join("sicktrack.db"))?;
   db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS storage(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY);")?;
   sync_foundation::migrate(&db)?;
   sync_records::migrate(&db).map_err(std::io::Error::other)?;
   sync_merge::migrate(&db).map_err(std::io::Error::other)?;
   sync_exchange::init_inbox(&db).map_err(std::io::Error::other)?;
   sync_devices::migrate(&db).map_err(std::io::Error::other)?;
+  sync_settings::secure_dir(&dir)?;
   app.manage(Store{db:Mutex::new(db),dir});
+  let handle=app.handle().clone();
+  std::thread::spawn(move || loop { std::thread::sleep(std::time::Duration::from_secs(1)); sync_pairing::expire(&handle); });
   if cfg!(debug_assertions) {app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;}
   Ok(())
- }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity,sync_server::sync_server_start,sync_server::sync_server_stop,sync_server::sync_server_status,sync_exchange::sync_apply_pending,sync_devices::sync_devices_list,sync_devices::sync_device_revoke]).run(tauri::generate_context!()).expect("error while building tauri application");
+ }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity,sync_server::sync_server_start,sync_server::sync_server_stop,sync_server::sync_server_status,sync_exchange::sync_apply_pending,sync_devices::sync_devices_list,sync_devices::sync_device_revoke,sync_settings::sync_pending_count,sync_settings::sync_live_enabled,sync_pairing::sync_pair_status,sync_pairing::sync_pair_create,sync_pairing::sync_pair_approve,sync_pairing::sync_pair_cancel]).run(tauri::generate_context!()).expect("error while building tauri application");
 }

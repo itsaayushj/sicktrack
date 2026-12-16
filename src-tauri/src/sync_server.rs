@@ -47,8 +47,9 @@ pub fn sync_server_start(app: tauri::AppHandle, server: State<Server>, bind_ip: 
     Ok(Status { running:true, address:Some(address) })
 }
 #[tauri::command]
-pub fn sync_server_stop(server: State<Server>) -> Result<Status,String> {
+pub fn sync_server_stop(app: tauri::AppHandle, server: State<Server>) -> Result<Status,String> {
     if let Some(r) = server.0.lock().map_err(super::err)?.take() { let _ = r.stop.send(()); r.task.abort(); }
+    super::sync_pairing::reject(&app);
     Ok(Status { running:false, address:None })
 }
 #[tauri::command]
@@ -60,4 +61,9 @@ pub fn sync_server_status(server: State<Server>) -> Result<Status,String> {
 mod tests {
     use super::*;
     #[test] fn private_bind_only() { assert!(private("192.168.1.5".parse().unwrap())); assert!(!private("0.0.0.0".parse().unwrap())); assert!(!private("8.8.8.8".parse().unwrap())); }
+}
+
+pub fn pair_address(server: State<Server>)->Result<Option<String>,String>{
+ let slot=server.0.lock().map_err(super::err)?;
+ Ok(slot.as_ref().filter(|r|!r.address.starts_with("http://127.")).map(|r|r.address.clone()))
 }
