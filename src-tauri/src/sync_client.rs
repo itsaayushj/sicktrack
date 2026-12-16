@@ -24,7 +24,7 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
     );").map_err(super::err)
 }
 
-fn address_valid(address: &str) -> bool {
+pub(crate) fn address_valid(address: &str) -> bool {
     address.strip_prefix("http://").and_then(|s|s.parse::<std::net::SocketAddrV4>().ok())
         .is_some_and(|a| a.ip().is_private() && a.port()!=0)
 }
