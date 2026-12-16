@@ -1,0 +1,59 @@
+use std::{net::{Ipv4Addr, SocketAddrV4, UdpSocket}, sync::Mutex};
+use axum::{Router, routing::get, Json};
+use serde::Serialize;
+use tokio::sync::oneshot;
+use tauri::State;
+
+const PORT: u16 = 47831;
+#[derive(Clone, Serialize)]
+pub struct Status { running: bool, address: Option<String> }
+struct Running { address: String, stop: oneshot::Sender<()>, task: tauri::async_runtime::JoinHandle<()> }
+#[derive(Default)]
+pub struct Server(Mutex<Option<Running>>);
+fn private(ip: Ipv4Addr) -> bool { ip.is_private() || ip.is_loopback() }
+fn detect() -> Result<Ipv4Addr,String> {
+    // UDP connect selects a route; no packet is sent.
+    let socket = UdpSocket::bind("0.0.0.0:0").map_err(super::err)?;
+    socket.connect("192.0.2.1:9").map_err(super::err)?;
+    match socket.local_addr().map_err(super::err)?.ip() {
+        std::net::IpAddr::V4(ip) if private(ip) => Ok(ip),
+        _ => Err("No private IPv4 route found; specify your LAN IPv4 address manually".into()),
+    }
+}
+fn router() -> Router {
+    Router::new().route("/health", get(|| async { Json(serde_json::json!({"service":"SICKTRACK", "status":"ok", "protocol":1})) }))
+}
+#[tauri::command]
+pub fn sync_server_start(server: State<Server>, bind_ip: Option<String>) -> Result<Status,String> {
+    let mut slot = server.0.lock().map_err(super::err)?;
+    if let Some(r) = slot.as_ref() { return Ok(Status { running:true, address:Some(r.address.clone()) }); }
+    let ip = match bind_ip { Some(s) => s.parse::<Ipv4Addr>().map_err(super::err)?, None => detect()? };
+    if !private(ip) { return Err("Only private IPv4 or loopback addresses are allowed".into()); }
+    let listener = std::net::TcpListener::bind(SocketAddrV4::new(ip,PORT)).map_err(super::err)?;
+    listener.set_nonblocking(true).map_err(super::err)?;
+    let address = format!("http://{}:{}",ip,PORT);
+    let (stop, rx) = oneshot::channel();
+    let task = tauri::async_runtime::spawn(async move {
+        match tokio::net::TcpListener::from_std(listener) {
+            Ok(listener) => { if let Err(e) = axum::serve(listener,router()).with_graceful_shutdown(async { let _ = rx.await; }).await { log::error!("LAN server: {e}"); } },
+            Err(e) => log::error!("LAN listener: {e}"),
+        }
+    });
+    *slot = Some(Running { address:address.clone(), stop, task });
+    Ok(Status { running:true, address:Some(address) })
+}
+#[tauri::command]
+pub fn sync_server_stop(server: State<Server>) -> Result<Status,String> {
+    if let Some(r) = server.0.lock().map_err(super::err)?.take() { let _ = r.stop.send(()); r.task.abort(); }
+    Ok(Status { running:false, address:None })
+}
+#[tauri::command]
+pub fn sync_server_status(server: State<Server>) -> Result<Status,String> {
+    let slot = server.0.lock().map_err(super::err)?;
+    Ok(match slot.as_ref() { Some(r) => Status { running:true, address:Some(r.address.clone()) }, None => Status { running:false, address:None } })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn private_bind_only() { assert!(private("192.168.1.5".parse().unwrap())); assert!(!private("0.0.0.0".parse().unwrap())); assert!(!private("8.8.8.8".parse().unwrap())); }
+}

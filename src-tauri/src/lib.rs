@@ -16,6 +16,7 @@ struct Store { db: Mutex<Connection>, dir: PathBuf }
 mod sync_foundation;
 mod sync_records;
 mod sync_merge;
+mod sync_server;
 #[tauri::command]
 fn sync_identity(store: State<Store>) -> Result<sync_foundation::Identity, String> {
  let db = store.db.lock().map_err(err)?;
@@ -66,14 +67,19 @@ fn interface_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(),String>
 pub fn run() {
  tauri::Builder::default().setup(|app| {
   app.manage(Quitting(AtomicBool::new(false)));
+  app.manage(sync_server::Server::default());
   let show = MenuItem::with_id(app, "show", "Show SICKTRACK", true, None::<&str>)?;
   let hide = MenuItem::with_id(app, "hide", "Hide window", true, None::<&str>)?;
   let quit = MenuItem::with_id(app, "quit", "Quit SICKTRACK", true, None::<&str>)?;
-  let menu = Menu::with_items(app, &[&show, &hide, &quit])?;
+  let start = MenuItem::with_id(app, "lan-start", "Start LAN health server", true, None::<&str>)?;
+  let stop = MenuItem::with_id(app, "lan-stop", "Stop LAN health server", true, None::<&str>)?;
+  let menu = Menu::with_items(app, &[&show, &hide, &start, &stop, &quit])?;
   let mut tray = TrayIconBuilder::new().menu(&menu).tooltip("SICKTRACK").on_menu_event(|app,event| {
     if let Some(w)=app.get_webview_window("main") { match event.id.as_ref() {
       "show" => { let _=w.show(); let _=w.unminimize(); let _=w.set_focus(); },
       "hide" => { let _=w.hide(); },
+      "lan-start" => { match sync_server::sync_server_start(app.state(), None) { Ok(_) => { let _=std::process::Command::new("notify-send").args(["SICKTRACK", "LAN health server started on port 47831"]).spawn(); }, Err(e) => { let _=std::process::Command::new("notify-send").args(["SICKTRACK LAN error", &e]).spawn(); } } },
+      "lan-stop" => { let _=sync_server::sync_server_stop(app.state()); },
       "quit" => { let _=w.emit("desktop-quit", ()); }, _=>{} } }
   });
   if let Some(icon)=app.default_window_icon() { tray=tray.icon(icon.clone()); }
@@ -87,5 +93,5 @@ pub fn run() {
   app.manage(Store{db:Mutex::new(db),dir});
   if cfg!(debug_assertions) {app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;}
   Ok(())
- }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity]).run(tauri::generate_context!()).expect("error while building tauri application");
+ }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity,sync_server::sync_server_start,sync_server::sync_server_stop,sync_server::sync_server_status]).run(tauri::generate_context!()).expect("error while building tauri application");
 }
