@@ -37,14 +37,17 @@ pub async fn push(State(state):State<Exchange>, Json(e):Json<Envelope>) -> Resul
     let app=state.app;
     let req:Push=serde_json::from_slice(&bytes).map_err(|_|StatusCode::BAD_REQUEST)?;
     let nonce=e.nonce.to_ascii_lowercase();
+    let e_dev_only=e.device_id.is_none();
+    let authenticated_id=e.device_id.clone();
     let result=tokio::task::spawn_blocking(move || {
         if let Some(sandbox)=sandbox {
             let count=sandbox.lock().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?.apply(nonce,&req.changes)?;
             return Ok(serde_json::json!({"applied":count}));
         }
-        if std::env::var("SICKTRACK_SYNC_LIVE").as_deref()!=Ok("1") {return Err(StatusCode::FORBIDDEN);}
+        if e_dev_only && std::env::var("SICKTRACK_SYNC_LIVE").as_deref()!=Ok("1") {return Err(StatusCode::FORBIDDEN);}
         let store=app.state::<Store>();
         let mut db=store.db.lock().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+        if let Some(id)=authenticated_id.as_deref(){if super::sync_devices::credential(&db,id).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?!=Some(key){return Err(StatusCode::UNAUTHORIZED);}}
         stage(&mut db,&nonce,&req.changes)?;
         Ok(serde_json::json!({"queued":req.changes.len(),"applied":0}))
     }).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)??;
@@ -169,7 +172,7 @@ fn apply_inbox(db:&mut rusqlite::Connection)->Result<usize,String>{
 }
 #[tauri::command]
 pub fn sync_apply_pending(store:tauri::State<Store>)->Result<usize,String>{
-    if std::env::var("SICKTRACK_SYNC_LIVE").as_deref()!=Ok("1") || std::env::var("SICKTRACK_SYNC_SANDBOX").as_deref()==Ok("1") {return Err("Live sync test mode is not enabled".into());}
+    if std::env::var("SICKTRACK_SYNC_SANDBOX").as_deref()==Ok("1") {return Err("Live sync test mode is not enabled".into());}
     let mut db=store.db.lock().map_err(super::err)?;
     super::backup(&store,&db,true)?;
     apply_inbox(&mut db)

@@ -25,4 +25,4 @@ pub fn sync_pending_count(store:tauri::State<Store>)->Result<i64,String>{
     db.query_row("SELECT count(*) FROM sync_inbox WHERE applied=0",[],|r|r.get(0)).map_err(super::err)
 }
 #[tauri::command]
-pub fn sync_live_enabled()->bool {std::env::var("SICKTRACK_SYNC_LIVE").as_deref()==Ok("1") && std::env::var("SICKTRACK_SYNC_SANDBOX").as_deref()!=Ok("1")}
+pub fn sync_live_enabled()->bool {std::env::var("SICKTRACK_SYNC_SANDBOX").as_deref()!=Ok("1")}

@@ -2,7 +2,7 @@ use std::{net::{Ipv4Addr, SocketAddrV4, UdpSocket}, sync::Mutex};
 use axum::{Router, routing::{get, post}, Json};
 use serde::Serialize;
 use tokio::sync::oneshot;
-use tauri::State;
+use tauri::{State,Manager};
 
 const PORT: u16 = 47831;
 #[derive(Clone, Serialize)]
@@ -25,6 +25,10 @@ fn router(exchange: super::sync_exchange::Exchange) -> Router {
 }
 #[tauri::command]
 pub fn sync_server_start(app: tauri::AppHandle, server: State<Server>, bind_ip: Option<String>) -> Result<Status,String> {
+    let runtime=app.state::<super::sync_app::Runtime>();
+    let _guard=runtime.lock()?;
+    if runtime.has_invitation()? {return Err("Cancel your outbound pairing request first".into());}
+    {let store=app.state::<super::Store>();let db=store.db.lock().map_err(super::err)?;if super::sync_client::status(&db)?.is_some(){return Err("Unpair from your host before starting a server".into());}}
     let mut slot = server.0.lock().map_err(super::err)?;
     if let Some(r) = slot.as_ref() { return Ok(Status { running:true, address:Some(r.address.clone()) }); }
     let ip = match bind_ip { Some(s) => s.parse::<Ipv4Addr>().map_err(super::err)?, None => detect()? };
@@ -35,7 +39,7 @@ pub fn sync_server_start(app: tauri::AppHandle, server: State<Server>, bind_ip: 
     let sandbox = if std::env::var("SICKTRACK_SYNC_SANDBOX").as_deref()==Ok("1") {
         Some(std::sync::Arc::new(Mutex::new(super::sync_exchange::Sandbox::new()?)))
     } else { None };
-    let exchange = super::sync_exchange::Exchange { app, key: super::sync_exchange::key()?, sandbox };
+    let exchange = super::sync_exchange::Exchange { app:app.clone(), key: super::sync_exchange::key()?, sandbox };
     let (stop, rx) = oneshot::channel();
     let task = tauri::async_runtime::spawn(async move {
         match tokio::net::TcpListener::from_std(listener) {
