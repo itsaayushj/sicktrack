@@ -31,7 +31,7 @@ const PUSH_RESPONSE: &[u8]=b"sicktrack/v1/push/response";
 #[derive(Deserialize)]
 struct Push { changes: Vec<Change> }
 pub async fn push(State(state):State<Exchange>, Json(e):Json<Envelope>) -> Result<Json<Envelope>,StatusCode> {
-    let key=state.key.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let key=request_key(&state,&e)?;
     let bytes=decrypt(&key,&e,PUSH_REQUEST).map_err(|_|StatusCode::UNAUTHORIZED)?;
     let sandbox=state.sandbox;
     let app=state.app;
@@ -52,7 +52,7 @@ pub async fn push(State(state):State<Exchange>, Json(e):Json<Envelope>) -> Resul
     encrypt(&key,&serde_json::to_vec(&result).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?,&aad).map(Json).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)
 }
 #[derive(Deserialize, Serialize)]
-pub struct Envelope { nonce: String, ciphertext: String }
+pub struct Envelope { pub nonce: String, pub ciphertext: String, #[serde(default, skip_serializing_if="Option::is_none")] pub device_id: Option<String> }
 #[derive(Deserialize)]
 struct Pull { after: i64 }
 #[derive(Serialize)]
@@ -69,16 +69,16 @@ pub fn key() -> Result<Option<[u8;32]>,String> {
         Err(e) => Err(super::err(e)),
     }
 }
-fn decrypt(key: &[u8;32], e: &Envelope, aad: &[u8]) -> Result<Vec<u8>,()> {
+pub(crate) fn decrypt(key: &[u8;32], e: &Envelope, aad: &[u8]) -> Result<Vec<u8>,()> {
     let n=hex::decode(&e.nonce).map_err(|_| ())?;
     if n.len()!=24 { return Err(()); }
     let ct=hex::decode(&e.ciphertext).map_err(|_| ())?;
     XChaCha20Poly1305::new(key.into()).decrypt(XNonce::from_slice(&n),Payload{msg:&ct,aad}).map_err(|_| ())
 }
-fn encrypt(key: &[u8;32], bytes: &[u8], aad: &[u8]) -> Result<Envelope,()> {
+pub(crate) fn encrypt(key: &[u8;32], bytes: &[u8], aad: &[u8]) -> Result<Envelope,()> {
     let mut n=[0u8;24]; getrandom::getrandom(&mut n).map_err(|_| ())?;
     let ct=XChaCha20Poly1305::new(key.into()).encrypt(XNonce::from_slice(&n),Payload{msg:bytes,aad}).map_err(|_| ())?;
-    Ok(Envelope{nonce:hex::encode(n),ciphertext:hex::encode(ct)})
+    Ok(Envelope{nonce:hex::encode(n),ciphertext:hex::encode(ct),device_id:None})
 }
 fn page(db: &rusqlite::Connection, after:i64) -> Result<Page,String> {
     let mut stmt=db.prepare("SELECT revision,collection,record_id,payload,version,device_id FROM sync_changes WHERE revision>?1 ORDER BY revision LIMIT 101").map_err(super::err)?;
@@ -94,7 +94,7 @@ fn page(db: &rusqlite::Connection, after:i64) -> Result<Page,String> {
     Ok(Page{entries,next,more})
 }
 pub async fn pull(State(state):State<Exchange>, Json(e):Json<Envelope>) -> Result<Json<Envelope>,StatusCode> {
-    let key=state.key.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let key=request_key(&state,&e)?;
     let bytes=decrypt(&key,&e,REQUEST).map_err(|_| StatusCode::UNAUTHORIZED)?;
     let req:Pull=serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
     if req.after<0 {return Err(StatusCode::BAD_REQUEST);}
@@ -185,4 +185,9 @@ fn staged_live_upload(){
     assert_eq!(page(&s.db,0).unwrap().entries.len(),1);
     assert_eq!(stage(&mut s.db,"nonce",&[c]),Err(StatusCode::CONFLICT));
     assert_eq!(apply_inbox(&mut s.db).unwrap(),0);
+}
+
+fn request_key(state:&Exchange,e:&Envelope)->Result<[u8;32],StatusCode>{
+ if let Some(id)=&e.device_id { if state.sandbox.is_some(){return Err(StatusCode::FORBIDDEN);} let store=state.app.state::<Store>(); let db=store.db.lock().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?; return super::sync_devices::credential(&db,id).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?.ok_or(StatusCode::UNAUTHORIZED); }
+ state.key.ok_or(StatusCode::UNAUTHORIZED)
 }

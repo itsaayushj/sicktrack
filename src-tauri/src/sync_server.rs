@@ -21,7 +21,7 @@ fn detect() -> Result<Ipv4Addr,String> {
     }
 }
 fn router(exchange: super::sync_exchange::Exchange) -> Router {
-    Router::new().route("/health", get(|| async { Json(serde_json::json!({"service":"SICKTRACK", "status":"ok", "protocol":1})) })).route("/sync/v1/pull", post(super::sync_exchange::pull)).route("/sync/v1/push", post(super::sync_exchange::push)).with_state(exchange)
+    Router::new().route("/health", get(|| async { Json(serde_json::json!({"service":"SICKTRACK", "status":"ok", "protocol":1})) })).route("/sync/v1/pull", post(super::sync_exchange::pull)).route("/sync/v1/push", post(super::sync_exchange::push)).route("/sync/v1/pair", post(super::sync_pairing::pair)).with_state(exchange)
 }
 #[tauri::command]
 pub fn sync_server_start(app: tauri::AppHandle, server: State<Server>, bind_ip: Option<String>) -> Result<Status,String> {
