@@ -18,6 +18,7 @@ mod sync_records;
 mod sync_merge;
 mod sync_server;
 mod sync_exchange;
+mod sync_devices;
 #[tauri::command]
 fn sync_identity(store: State<Store>) -> Result<sync_foundation::Identity, String> {
  let db = store.db.lock().map_err(err)?;
@@ -94,8 +95,9 @@ pub fn run() {
   sync_records::migrate(&db).map_err(std::io::Error::other)?;
   sync_merge::migrate(&db).map_err(std::io::Error::other)?;
   sync_exchange::init_inbox(&db).map_err(std::io::Error::other)?;
+  sync_devices::migrate(&db).map_err(std::io::Error::other)?;
   app.manage(Store{db:Mutex::new(db),dir});
   if cfg!(debug_assertions) {app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;}
   Ok(())
- }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity,sync_server::sync_server_start,sync_server::sync_server_stop,sync_server::sync_server_status,sync_exchange::sync_apply_pending]).run(tauri::generate_context!()).expect("error while building tauri application");
+ }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity,sync_server::sync_server_start,sync_server::sync_server_stop,sync_server::sync_server_status,sync_exchange::sync_apply_pending,sync_devices::sync_devices_list,sync_devices::sync_device_revoke]).run(tauri::generate_context!()).expect("error while building tauri application");
 }
