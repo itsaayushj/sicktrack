@@ -12,3 +12,18 @@ export async function importData(file:File){const raw=JSON.parse(await file.text
 export function applyZoom(n:number){if(desktop)invoke('interface_zoom',{scale:n/100}).catch(report);else document.documentElement.style.zoom=String(n/100);}
 
 export async function quitDesktop(){await queue; if(failure) throw Error(failure); await invoke("quit_app");}
+
+// Manual checkpoint: freeze UI, flush writes, apply atomically, then reload cache.
+export async function applyPendingSync(){
+ if(replacing)return;
+ const timer=JSON.parse(getStored('timer-state-v4')||'null');
+ if(timer?.running || (timer?.elapsed||0)>0)throw Error('Finish and reset your timer before applying sync.');
+ replacing=true;
+ const cover=document.createElement('div');
+ cover.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#171717;color:white;display:grid;place-items:center';
+ cover.textContent='Applying pending sync…';document.body.appendChild(cover);
+ const block=(e:Event)=>{e.preventDefault();e.stopImmediatePropagation();};
+ window.addEventListener('keydown',block,true);window.addEventListener('pointerdown',block,true);
+ try{await queue;if(failure)throw Error(failure);await invoke('sync_apply_pending');location.reload();}
+ catch(e){replacing=false;cover.remove();window.removeEventListener('keydown',block,true);window.removeEventListener('pointerdown',block,true);throw e;}
+}

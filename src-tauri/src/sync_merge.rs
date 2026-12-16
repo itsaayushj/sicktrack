@@ -29,6 +29,12 @@ pub struct Change {
 #[allow(dead_code)]
 pub fn merge(db: &mut Connection, changes: &[Change]) -> Result<usize,String> {
     let tx = db.transaction().map_err(err)?;
+    let count = merge_in(&tx, changes)?;
+    tx.commit().map_err(err)?;
+    Ok(count)
+}
+
+pub fn merge_in(tx: &Connection, changes: &[Change]) -> Result<usize,String> {
     let mut count = 0;
     for c in changes {
         if !super::sync_records::COLLECTIONS.contains(&c.collection.as_str()) || c.record_id.is_empty() || c.device_id.is_empty() || c.version <= 0 || c.version >= i64::MAX-1 { return Err("Invalid change".into()); }
@@ -62,7 +68,6 @@ pub fn merge(db: &mut Connection, changes: &[Change]) -> Result<usize,String> {
         let decoded=super::sync_records::decode(key,values)?;
         tx.execute("INSERT INTO storage(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,serde_json::to_string(&decoded).map_err(err)?]).map_err(err)?;
     }
-    tx.commit().map_err(err)?;
     Ok(count)
 }
 

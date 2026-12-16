@@ -1,4 +1,4 @@
-//! Encrypted exchange; uploads enabled only in isolated test mode.
+//! Encrypted exchange; live uploads are staged until explicitly applied.
 use axum::{extract::State, http::StatusCode, Json};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce, KeyInit, aead::{Aead, Payload}};
 use serde::{Deserialize, Serialize};
@@ -33,14 +33,23 @@ struct Push { changes: Vec<Change> }
 pub async fn push(State(state):State<Exchange>, Json(e):Json<Envelope>) -> Result<Json<Envelope>,StatusCode> {
     let key=state.key.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let bytes=decrypt(&key,&e,PUSH_REQUEST).map_err(|_|StatusCode::UNAUTHORIZED)?;
-    let sandbox=state.sandbox.ok_or(StatusCode::FORBIDDEN)?;
+    let sandbox=state.sandbox;
+    let app=state.app;
     let req:Push=serde_json::from_slice(&bytes).map_err(|_|StatusCode::BAD_REQUEST)?;
     let nonce=e.nonce.to_ascii_lowercase();
-    let count=tokio::task::spawn_blocking(move || {
-        sandbox.lock().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?.apply(nonce,&req.changes)
+    let result=tokio::task::spawn_blocking(move || {
+        if let Some(sandbox)=sandbox {
+            let count=sandbox.lock().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?.apply(nonce,&req.changes)?;
+            return Ok(serde_json::json!({"applied":count}));
+        }
+        if std::env::var("SICKTRACK_SYNC_LIVE").as_deref()!=Ok("1") {return Err(StatusCode::FORBIDDEN);}
+        let store=app.state::<Store>();
+        let mut db=store.db.lock().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+        stage(&mut db,&nonce,&req.changes)?;
+        Ok(serde_json::json!({"queued":req.changes.len(),"applied":0}))
     }).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)??;
     let mut aad=PUSH_RESPONSE.to_vec(); aad.extend_from_slice(e.nonce.as_bytes());
-    encrypt(&key,&serde_json::to_vec(&serde_json::json!({"applied":count})).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?,&aad).map(Json).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)
+    encrypt(&key,&serde_json::to_vec(&result).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?,&aad).map(Json).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)
 }
 #[derive(Deserialize, Serialize)]
 pub struct Envelope { nonce: String, ciphertext: String }
@@ -128,4 +137,52 @@ mod tests {
         e.ciphertext.push_str("00");
         assert!(decrypt(&k,&e,REQUEST).is_err());
     }
+}
+
+pub fn init_inbox(db:&rusqlite::Connection)->Result<(),String>{
+    db.execute_batch("CREATE TABLE IF NOT EXISTS sync_inbox(nonce TEXT PRIMARY KEY, body TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0);").map_err(super::err)
+}
+fn stage(db:&mut rusqlite::Connection,nonce:&str,changes:&[Change])->Result<(),StatusCode>{
+    if changes.is_empty() || changes.len()>100 {return Err(StatusCode::BAD_REQUEST);}
+    for c in changes {
+        if !super::sync_records::COLLECTIONS.contains(&c.collection.as_str()) || c.record_id.is_empty() || c.device_id.is_empty() || c.version<=0 || c.version>=i64::MAX-1 || c.payload.as_ref().is_some_and(|p|p.get("id").and_then(serde_json::Value::as_str)!=Some(c.record_id.as_str())) {return Err(StatusCode::BAD_REQUEST);}
+    }
+    let tx=db.transaction().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+    let exists:i64=tx.query_row("SELECT count(*) FROM sync_inbox WHERE nonce=?1",[nonce],|r|r.get(0)).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+    if exists>0 {return Err(StatusCode::CONFLICT);}
+    let pending:i64=tx.query_row("SELECT count(*) FROM sync_inbox WHERE applied=0",[],|r|r.get(0)).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+    if pending>=100 {return Err(StatusCode::SERVICE_UNAVAILABLE);}
+    let body=serde_json::to_string(changes).map_err(|_|StatusCode::BAD_REQUEST)?;
+    tx.execute("INSERT INTO sync_inbox(nonce,body) VALUES (?1,?2)",rusqlite::params![nonce,body]).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)
+}
+fn apply_inbox(db:&mut rusqlite::Connection)->Result<usize,String>{
+    let tx=db.transaction().map_err(super::err)?;
+    let bodies={let mut stmt=tx.prepare("SELECT body FROM sync_inbox WHERE applied=0 ORDER BY rowid").map_err(super::err)?; let rows=stmt.query_map([],|r|r.get::<_,String>(0)).map_err(super::err)?.collect::<Result<Vec<_>,_>>().map_err(super::err)?; rows};
+    if bodies.is_empty(){return Ok(0);}
+    let mut changes=Vec::new();
+    for body in bodies {changes.extend(serde_json::from_str::<Vec<Change>>(&body).map_err(super::err)?);}
+    let count=super::sync_merge::merge_in(&tx,&changes)?;
+    tx.execute("UPDATE sync_inbox SET applied=1,body='' WHERE applied=0",[]).map_err(super::err)?;
+    tx.commit().map_err(super::err)?;
+    Ok(count)
+}
+#[tauri::command]
+pub fn sync_apply_pending(store:tauri::State<Store>)->Result<usize,String>{
+    if std::env::var("SICKTRACK_SYNC_LIVE").as_deref()!=Ok("1") || std::env::var("SICKTRACK_SYNC_SANDBOX").as_deref()==Ok("1") {return Err("Live sync test mode is not enabled".into());}
+    let mut db=store.db.lock().map_err(super::err)?;
+    super::backup(&store,&db,true)?;
+    apply_inbox(&mut db)
+}
+#[cfg(test)]
+#[test]
+fn staged_live_upload(){
+    let mut s=Sandbox::new().unwrap(); init_inbox(&s.db).unwrap();
+    let c=Change{collection:"tasks".into(),record_id:"a".into(),payload:Some(serde_json::json!({"id":"a","name":"test"})),version:1,device_id:"test".into()};
+    stage(&mut s.db,"nonce",&[c.clone()]).unwrap();
+    assert_eq!(page(&s.db,0).unwrap().entries.len(),0);
+    assert_eq!(apply_inbox(&mut s.db).unwrap(),1);
+    assert_eq!(page(&s.db,0).unwrap().entries.len(),1);
+    assert_eq!(stage(&mut s.db,"nonce",&[c]),Err(StatusCode::CONFLICT));
+    assert_eq!(apply_inbox(&mut s.db).unwrap(),0);
 }

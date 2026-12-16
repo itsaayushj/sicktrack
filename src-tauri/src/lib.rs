@@ -74,12 +74,14 @@ pub fn run() {
   let quit = MenuItem::with_id(app, "quit", "Quit SICKTRACK", true, None::<&str>)?;
   let start = MenuItem::with_id(app, "lan-start", "Start LAN health server", true, None::<&str>)?;
   let stop = MenuItem::with_id(app, "lan-stop", "Stop LAN health server", true, None::<&str>)?;
-  let menu = Menu::with_items(app, &[&show, &hide, &start, &stop, &quit])?;
+  let apply = MenuItem::with_id(app, "lan-apply", "Apply pending sync (reload)", true, None::<&str>)?;
+  let menu = Menu::with_items(app, &[&show, &hide, &start, &stop, &apply, &quit])?;
   let mut tray = TrayIconBuilder::new().menu(&menu).tooltip("SICKTRACK").on_menu_event(|app,event| {
     if let Some(w)=app.get_webview_window("main") { match event.id.as_ref() {
       "show" => { let _=w.show(); let _=w.unminimize(); let _=w.set_focus(); },
       "hide" => { let _=w.hide(); },
       "lan-start" => { match sync_server::sync_server_start(app.clone(), app.state(), None) { Ok(_) => { let _=std::process::Command::new("notify-send").args(["SICKTRACK", "LAN health server started on port 47831"]).spawn(); }, Err(e) => { let _=std::process::Command::new("notify-send").args(["SICKTRACK LAN error", &e]).spawn(); } } },
+      "lan-apply" => { let _=w.show(); let _=w.emit("sync-apply-pending", ()); },
       "lan-stop" => { let _=sync_server::sync_server_stop(app.state()); },
       "quit" => { let _=w.emit("desktop-quit", ()); }, _=>{} } }
   });
@@ -91,8 +93,9 @@ pub fn run() {
   sync_foundation::migrate(&db)?;
   sync_records::migrate(&db).map_err(std::io::Error::other)?;
   sync_merge::migrate(&db).map_err(std::io::Error::other)?;
+  sync_exchange::init_inbox(&db).map_err(std::io::Error::other)?;
   app.manage(Store{db:Mutex::new(db),dir});
   if cfg!(debug_assertions) {app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;}
   Ok(())
- }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity,sync_server::sync_server_start,sync_server::sync_server_stop,sync_server::sync_server_status]).run(tauri::generate_context!()).expect("error while building tauri application");
+ }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity,sync_server::sync_server_start,sync_server::sync_server_stop,sync_server::sync_server_status,sync_exchange::sync_apply_pending]).run(tauri::generate_context!()).expect("error while building tauri application");
 }
