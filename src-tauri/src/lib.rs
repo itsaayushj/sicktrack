@@ -13,6 +13,12 @@ fn timer_alert(phase: String, sound: bool, notification: bool) {
 fn quit_app(app: tauri::AppHandle) { app.state::<Quitting>().0.store(true, Ordering::SeqCst); app.exit(0); }
 type Data = BTreeMap<String, String>;
 struct Store { db: Mutex<Connection>, dir: PathBuf }
+mod sync_foundation;
+#[tauri::command]
+fn sync_identity(store: State<Store>) -> Result<sync_foundation::Identity, String> {
+ let db = store.db.lock().map_err(err)?;
+ sync_foundation::identity(&db).map_err(err)
+}
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn read(db: &Connection) -> Result<Data,String> {
  let mut stmt=db.prepare("SELECT key,value FROM storage").map_err(err)?;
@@ -68,8 +74,9 @@ pub fn run() {
   let dir=app.path().app_data_dir()?; fs::create_dir_all(&dir)?;
   let db=Connection::open(dir.join("sicktrack.db"))?;
   db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS storage(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY);")?;
+  sync_foundation::migrate(&db)?;
   app.manage(Store{db:Mutex::new(db),dir});
   if cfg!(debug_assertions) {app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;}
   Ok(())
- }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app]).run(tauri::generate_context!()).expect("error while building tauri application");
+ }).on_window_event(|window,event| { if let tauri::WindowEvent::CloseRequested { api, .. } = event { if !window.state::<Quitting>().0.load(Ordering::SeqCst) { api.prevent_close(); let _=window.hide(); } } }).invoke_handler(tauri::generate_handler![storage_load,storage_set,storage_replace,interface_zoom,timer_alert,quit_app,sync_identity]).run(tauri::generate_context!()).expect("error while building tauri application");
 }
